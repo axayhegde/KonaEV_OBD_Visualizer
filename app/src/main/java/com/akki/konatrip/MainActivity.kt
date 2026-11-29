@@ -1,0 +1,260 @@
+package com.akki.konatrip
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Paint
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        Configuration.getInstance().userAgentValue = packageName
+        TripStore.upgrade(this)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Blue, onPrimary = Ink, background = Bg, surface = CardC, onSurface = Ink, secondaryContainer = Edge)) {
+                App()
+            }
+        }
+    }
+}
+
+@Composable
+fun App() {
+    val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var open by remember { mutableStateOf<TripSummary?>(null) }
+    val live by TripService.live.collectAsState()
+    // Live values when connected; anything missing falls back to the last value the car reported
+    val saved = remember(live.running, live.recording, live.status) { CarStore.load(ctx) }
+    val car = live.car.or(saved)
+    val savedAt = remember(live.running, live.recording, live.status) { CarStore.savedAt(ctx) }
+    BackHandler(open != null) { open = null }
+    Scaffold(
+        containerColor = Bg,
+        bottomBar = {
+            NavigationBar(containerColor = Bg, tonalElevation = 0.dp) {
+                val bolt = painterResource(R.drawable.ic_bolt)
+                listOf("Car" to rememberVectorPainter(Icons.Filled.Home), "Trips" to rememberVectorPainter(Icons.AutoMirrored.Filled.List), "Charging" to bolt,
+                    "Health" to rememberVectorPainter(Icons.Filled.Favorite), "Setup" to rememberVectorPainter(Icons.Filled.Settings))
+                    .forEachIndexed { i, (label, icon) ->
+                        NavigationBarItem(
+                            selected = tab == i && open == null, onClick = { tab = i; open = null },
+                            icon = { Icon(icon, label) }, label = { Text(label, maxLines = 1, softWrap = false) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Color.Transparent, unselectedIconColor = Dim.copy(alpha = .6f), unselectedTextColor = Dim.copy(alpha = .6f), selectedTextColor = Ink),
+                        )
+                    }
+            }
+        },
+    ) { pad ->
+        AnimatedContent(
+            targetState = open ?: tab,
+            transitionSpec = { (fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 24 }) togetherWith fadeOut(tween(180)) },
+            modifier = Modifier.padding(pad).fillMaxSize().background(Bg),
+            label = "screen",
+        ) { target ->
+            when (target) {
+                is TripSummary -> TripDetail(target) { open = null }
+                0 -> HomeScreen(live, car, savedAt) { tab = it }
+                1 -> TripsScreen(live) { open = it }
+                2 -> { var edits by remember { mutableIntStateOf(0) }
+                       val sessions = remember(live.charge == null, edits) { ChargeLog.list(ctx) }
+                       ChargingScreen(ChargeLog.withLive(sessions, live.charge), remember { allPer100(TripStore.listCached(ctx)) }, live.charge != null) {
+                           ChargeLog.update(ctx, it); edits++ } }
+                3 -> HealthScreen(live, car, savedAt)
+                else -> SetupScreen()
+            }
+        }
+    }
+}
+
+@Composable
+fun Screen(content: @Composable () -> Unit) = Column(
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) { content() }
+
+// ---------- Setup ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@SuppressLint("MissingPermission")
+@Composable
+fun SetupScreen() = Screen {
+    val ctx = LocalContext.current
+    var granted by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    var dongle by remember { mutableStateOf(Prefs.dongle(ctx)) }
+    Header("Setup")
+    Panel("OBD dongle") {
+        Note("Pair the Vgate in Bluetooth settings first. It shows up as Android-Vlink, PIN 1234 or 0000. Then pick it below.")
+        OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Open Bluetooth settings") }
+        if (!granted) Button(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text("Allow Bluetooth access") }
+        else {
+            val all = remember { ctx.getSystemService(BluetoothManager::class.java).adapter?.bondedDevices?.toList().orEmpty() }
+            // OBD adapters first; phones, cars and speakers hidden until asked for
+            fun obd(n: String?) = n != null && Regex("(?i)obd|vlink|v-link|elm|vgate|icar|obdii").containsMatchIn(n)
+            var showAll by remember { mutableStateOf(false) }
+            val devices = if (showAll) all.sortedByDescending { obd(it.name) } else all.filter { obd(it.name) || it.address == dongle }
+            if (all.isEmpty()) Note("No paired devices yet.")
+            else if (devices.isEmpty()) Note("No OBD adapter found among your paired devices.")
+            devices.forEach { d ->
+                Row(Modifier.fillMaxWidth().clickable { Prefs.setDongle(ctx, d.address); dongle = d.address }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = dongle == d.address, onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Column { Text(d.name ?: "Unknown", color = Ink); Note(d.address) }
+                }
+            }
+            if (all.size > devices.size || showAll) TextButton(onClick = { showAll = !showAll }) {
+                Text(if (showAll) "Show OBD adapters only" else "Show all ${all.size} paired devices", color = Dim)
+            }
+        }
+    }
+    Panel("Start automatically") {
+        val act = ctx as android.app.Activity
+        var car by remember { mutableStateOf(AutoStart.car(ctx)) }
+        val bg = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        val sheet = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            car = AutoStart.car(ctx)
+            // GPS for trips that start while the phone is in your pocket needs location "Allow all the time"
+            if (car != null && ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+        if (car == null) {
+            Note("Pick your car's Bluetooth (the one your phone uses for calls in the Kona). Trips then start by themselves when the phone connects to it, and stop when you leave.")
+            OutlinedButton(onClick = { AutoStart.pick(act) { sheet.launch(IntentSenderRequest.Builder(it).build()) } }) { Text("Choose your car") }
+        } else {
+            Note("Starts by itself when your phone connects to $car, and stops when it disconnects.")
+            if (ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                Note("For the route map on these trips, set Location to \"Allow all the time\".")
+                TextButton(onClick = { bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("Allow location all the time") }
+            }
+            TextButton(onClick = { AutoStart.forget(ctx); car = null }) { Text("Turn off", color = Dim) }
+        }
+    }
+    Panel("Electricity price") {
+        var v by remember { mutableStateOf(f(Prefs.tariff(ctx))) }
+        Note("What you pay per kWh at home, for the cost of each trip. Charging losses (about 10%) are added for you.")
+        androidx.compose.material3.OutlinedTextField(v, { s -> v = s; s.toDoubleOrNull()?.takeIf { it > 0 }?.let { Prefs.setTariff(ctx, it) } },
+            prefix = { Text("₹ ") }, suffix = { Text("per kWh") }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+    }
+    Panel("Back up trips") {
+        var msg by remember { mutableStateOf<String?>(null) }
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) msg = runCatching { TripBackup.restore(ctx, uri).let { n -> "Restored $n trip" + if (n == 1) "" else "s" } }.getOrElse { "Couldn't read that file" }
+        }
+        Note("Saves all trips to Downloads as one file, or restores them from it. Use this to move trips to another phone or app version.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { msg = runCatching { "Saved ${TripBackup.save(ctx)} to Downloads" }.getOrElse { "Couldn't save the backup" } }) { Text("Save backup") }
+            OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Restore") }
+        }
+        msg?.let { Note(it) }
+    }
+    Panel("Debug data") {
+        Note("The raw replies from the car, refreshed every 30 seconds while connected. Share this with Claude to fix any reading that looks wrong.")
+        OutlinedButton(onClick = {
+            val file = File(ctx.filesDir, "raw_latest.txt")
+            if (file.exists()) {
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+                ctx.startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    "Share debug data",
+                ))
+            }
+        }) { Text("Share debug data") }
+    }
+    Note("Kona Trips 0.26 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
+    Spacer(Modifier.height(8.dp))
+}
+

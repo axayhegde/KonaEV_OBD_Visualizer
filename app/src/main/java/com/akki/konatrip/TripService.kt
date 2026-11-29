@@ -1,0 +1,203 @@
+package com.akki.konatrip
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+data class LiveState(
+    val running: Boolean = false,
+    val status: String = "Not watching",
+    val recording: Boolean = false,
+    val car: CarData = CarData(),
+    val trip: TripSummary? = null,
+    val kmh: Double? = null,
+    val charge: ChargeSession? = null, // set while the car is charging and the phone is watching
+)
+
+/**
+ * Keeps a Bluetooth link to the dongle while running. Whenever the car answers, a trip is recorded;
+ * when it stops answering for a minute (car off), the trip is closed and saved.
+ */
+class TripService : Service() {
+    companion object {
+        val live = MutableStateFlow(LiveState())
+        fun start(c: Context) { c.startForegroundService(Intent(c, TripService::class.java)) }
+        fun stop(c: Context) { c.stopService(Intent(c, TripService::class.java)) }
+    }
+
+    @Volatile private var running = false
+    @Volatile private var loc: Location? = null
+    private val locListener = LocationListener { loc = it }
+    private var worker: Thread? = null
+
+    override fun onBind(i: Intent?) = null
+
+    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        if (running) return START_STICKY
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("trip", "Trip recording", NotificationManager.IMPORTANCE_LOW))
+        val n = Notification.Builder(this, "trip")
+            .setContentTitle("Kona Trips")
+            .setContentText("Watching for your car")
+            .setSmallIcon(R.drawable.ic_bolt)
+            .setOngoing(true)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .build()
+        // Started in the background (car connected) without "Allow all the time" location: record without GPS rather than fail
+        try { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
+        catch (_: SecurityException) { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
+        try {
+            getSystemService(LocationManager::class.java)
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
+        } catch (_: SecurityException) { }
+        running = true
+        live.value = LiveState(running = true, status = "Starting…")
+        worker = thread(name = "obd") { loop() }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        worker?.interrupt()
+        getSystemService(LocationManager::class.java).removeUpdates(locListener)
+        live.value = LiveState()
+        super.onDestroy()
+    }
+
+    private fun n(v: Number?) = v?.toDouble() ?: Double.NaN
+
+    private val altConv by lazy { if (android.os.Build.VERSION.SDK_INT >= 34) android.location.altitude.AltitudeConverter() else null }
+
+    /** Height above sea level. Raw GPS altitude is above the WGS84 ellipsoid, which is ~90 m off in Bengaluru. */
+    private fun mslAltitude(l: Location): Double {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            if (!l.hasMslAltitude()) runCatching { altConv?.addMslAltitudeToLocation(this, l) }
+            if (l.hasMslAltitude()) return l.mslAltitudeMeters
+        }
+        return if (l.hasAltitude()) l.altitude else Double.NaN
+    }
+
+    private fun nap(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { }
+
+    private fun loop() {
+        TripStore.recover(this)
+        var car = CarData()
+        var trip: TripWriter? = null
+        var lastOk = 0L
+        var lastDump = 0L
+        var lastSave = 0L
+        var n = 0
+        val raws = linkedMapOf<String, String>()
+        fun status(s: String) { live.value = live.value.copy(running = true, status = s, recording = trip != null) }
+        var lastMove = 0L
+        var parked = false // trip closed because the car stood still; wait for it to move before a new one
+        var prevSample: Sample? = null
+        var chg: ChargeSession? = null; var lastChg = 0L
+        var seenAt = 0L
+        var inflowSince = 0L // since when power has been flowing into the battery without a break
+        fun endChargeIfStale(now: Long) { if (chg != null && now - lastChg > 60_000) { ChargeLog.add(this, chg!!); chg = null } }
+        fun closeTripIfStale(now: Long) {
+            if (trip != null && now - lastOk > 60_000) { trip?.finish(); trip = null }
+        }
+
+        while (running) {
+            val addr = Prefs.dongle(this)
+            if (addr == null) { status("Pick your OBD dongle in Setup"); nap(3000); continue }
+            try {
+                status("Connecting to dongle…")
+                ElmLink.open(this, addr).use { elm ->
+                    car = car.copy(socDisplay = null) // stale from before the gap; the charge check needs a fresh one
+                    status("Dongle connected, car is off")
+                    while (running) {
+                        val now = System.currentTimeMillis()
+                        endChargeIfStale(now)
+                        val (raw, r) = elm.query(Kona.FAST)
+                        raws["${Kona.FAST.hdr} ${Kona.FAST.pid}"] = raw.trim()
+                        val ok = r != null && runCatching { car = Kona.apply(car, Kona.FAST.pid, r) }.isSuccess
+                        if (ok) {
+                            if (Prefs.flip(this)) car = car.copy(current = car.current?.let { -it })
+                            val q = Kona.SLOW[n++ % Kona.SLOW.size]
+                            val (raw2, r2) = elm.query(q)
+                            raws["${q.hdr} ${q.pid}"] = raw2.trim()
+                            if (r2 != null) runCatching { car = Kona.apply(car, q.pid, r2) }
+                            lastOk = now
+                            val l = loc?.takeIf { now - it.time < 5000 && it.accuracy < 30 }
+                            val kmh = l?.takeIf { it.hasSpeed() }?.speed?.times(3.6)?.toDouble()
+                            val cells = car.cells.filterNotNull()
+                            val sample = Sample(
+                                now, l?.latitude ?: Double.NaN, l?.longitude ?: Double.NaN,
+                                l?.let { mslAltitude(it) } ?: Double.NaN, kmh ?: Double.NaN,
+                                n(car.socDisplay ?: car.socBms), n(car.powerKw), n(car.battMaxC), n(car.cedKwh),
+                                n(car.cecKwh), n(car.outdoorC), n(car.voltage), n(car.current), n(car.battMinC),
+                                // live per-cell min/max from 220101; fall back to the last full cell scan
+                                n(car.cellMinV ?: cells.minOrNull()), n(car.cellMaxV ?: cells.maxOrNull()),
+                                n(car.inletC), n(car.auxV), n(car.socBms), n(car.maxRegenKw), n(car.maxPowerKw),
+                                n(car.indoorC), n(car.odoKm),
+                            )
+                            val moved = moving(sample, prevSample)
+                            prevSample = sample
+                            if (moved) { lastMove = now; parked = false }
+                            // Car switched off but the battery computer keeps answering: nothing draws power and
+                            // nothing moves. Close after 2 min of that, or 10 min of standing still at all.
+                            val still = now - lastMove
+                            // Charging: power flowing into the battery while standing still. Never within a minute of
+                            // moving, so regen (current flowing in while braking) can't count.
+                            val inKw = -n(car.powerKw)
+                            if (!(inKw > 0.3)) inflowSince = now else if (inflowSince == 0L) inflowSince = now
+                            // Without GPS (garage) or the flag, 3 min of unbroken inflow with the odometer still: regen
+                            // never lasts that long without the car moving.
+                            val charging = still > 60_000 && car.socDisplay != null && !(kmh != null && kmh > 1) && inKw > 0.3 &&
+                                (chg != null || (kmh != null && inKw > 1) || now - inflowSince > 180_000) // once started, a lost GPS fix doesn't end it
+                            if (charging) {
+                                if (trip != null) { trip?.finish(); trip = null }
+                                parked = true
+                                chg = ChargeLog.track(chg, car.socDisplay!!, inKw, now)
+                                ChargeLog.record(this, chg!!.start, now, car.socDisplay!!, inKw, car.battMinC, car.battMaxC)
+                                lastChg = now
+                            }
+                            if (trip != null && (still > 600_000 || (still > 120_000 && abs(n(car.powerKw)) < 0.15))) {
+                                trip?.finish(); trip = null; parked = true
+                            }
+                            if (parked) {
+                                live.value = LiveState(true, if (chg != null) "Charging" else "Car parked", false, car, null, kmh, chg)
+                            } else {
+                                if (trip == null) lastMove = now
+                                val t = trip ?: TripWriter(this, now).also { trip = it }
+                                t.add(sample)
+                                live.value = LiveState(true, "Recording trip", true, car, t.summary(), kmh)
+                            }
+                        } else {
+                            closeTripIfStale(now)
+                            status(if (trip != null) "Car not answering…" else "Dongle connected, car is off")
+                            nap(2000)
+                        }
+                        if (ok && now - lastSave > 5_000) { CarStore.save(this, car); lastSave = now }
+                        if (ok && now - seenAt > 5_000) car.socDisplay?.let { ChargeLog.seen(this, it, now, chg != null); seenAt = now }
+                        if (now - lastDump > 30_000) { TripStore.dumpRaw(this, raws); lastDump = now }
+                    }
+                }
+            } catch (e: Exception) {
+                if (!running) break
+                closeTripIfStale(System.currentTimeMillis())
+                endChargeIfStale(System.currentTimeMillis())
+                status("Can't reach the dongle, retrying in 10 s")
+                nap(10_000)
+            }
+        }
+        trip?.finish()
+        chg?.let { ChargeLog.add(this, it) }
+        CarStore.save(this, car)
+    }
+}
