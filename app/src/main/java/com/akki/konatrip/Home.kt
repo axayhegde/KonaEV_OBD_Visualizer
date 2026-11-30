@@ -152,7 +152,7 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, goTab: (Int) -> Unit) 
     val trips = remember(s.recording) { TripStore.list(ctx) }
     val per100 = recentPer100(listOfNotNull(s.trip) + trips)
     val soc = car.socDisplay ?: car.socBms
-    val range = soc?.let { it / 100 * CAPACITY_KWH / per100 * 100 }
+    val range = soc?.let { kwhLeft(it, car.soh) / per100 * 100 } // same as the car screen
     val charging = s.charge != null
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it[Manifest.permission.ACCESS_FINE_LOCATION] == true && it[Manifest.permission.BLUETOOTH_CONNECT] == true) TripService.start(ctx)

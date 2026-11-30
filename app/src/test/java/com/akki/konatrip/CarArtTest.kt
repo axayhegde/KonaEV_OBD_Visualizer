@@ -90,7 +90,23 @@ class FourPagesTest {
             }
             val name = if (dark) "night" else "day"
             // narrowest full-height shape, and a split-screen half window
-            for ((tag, w, h) in listOf(Triple("narrow", 1240, 620), Triple("split", 700, 620))) for (i in 0..3) {
+            // half screen card (as on Akki's head unit): each page one column at a time
+            for (slot in 0 until 8) {
+                val b = Bitmap.createBitmap(560, 450, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+                val card = Rect(0, 0, 560, 450); val cols = COLUMNS[slot / 2]
+                val r = columnRect(card, cols[slot % 2], cols[slot % 2 + 1])
+                c.drawColor(if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                c.save(); c.clipRect(r.left + r.width() * cols[slot % 2], 0f, r.left + r.width() * cols[slot % 2 + 1], 450f)
+                when (slot / 2) {
+                    0 -> hero.draw(c, r, 6f, 0f, 0f, info, intro = 99f)
+                    1 -> tr.draw(c, r, 6f, trip)
+                    2 -> range.draw(c, r, 6f, bands, tally)
+                    else -> hl.draw(c, r, 6f, tyres, 25, 27, 28.0, 24.0)
+                }
+                c.restore(); pageDots(c, card, slot.toFloat(), 8, dark)
+                File(out, "$name-half-${slot + 1}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            for ((tag, w, h) in listOf(Triple("narrow", 1240, 620))) for (i in 0..3) {
                 val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
                 val ar = fitPage(Rect(0, 0, w, h))
                 when (i) {

@@ -74,6 +74,8 @@ private fun easeInOutQuint(x: Float): Float { val k = x.coerceIn(0f, 1f); return
 class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
     private var surface: SurfaceContainer? = null
     private var visible = Rect()
+    private var card = Rect() // half screen: our card, widest seen (the ‹ › buttons may take a bite out of it while they show)
+    private var compact = false // half screen: one column of a page at a time; then [page] counts columns
     private val art = HeroArt(
         (0..5).map { i -> c.assets.open("aa/off$i.webp").use { android.graphics.BitmapFactory.decodeStream(it) } },
         (0..5).map { i -> c.assets.open("aa/on$i.webp").use { android.graphics.BitmapFactory.decodeStream(it) } },
@@ -132,8 +134,8 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
     /** Next (+1) or previous (-1) page, wrapping round. */
     private fun go(delta: Int) {
         if (lastT - shownAt < 0.35f) return // one swipe gives scroll and fling events; take the first
-        fromPage = page; page = (page + delta).mod(PAGES); slideDir = delta
-        shownAt = lastT; Prefs.setAaPage(carContext, page)
+        fromPage = page; page = (page + delta).mod(if (compact) PAGES * 2 else PAGES); slideDir = delta
+        shownAt = lastT; Prefs.setAaPage(carContext, if (compact) page / 2 else page)
     }
 
     // Swipes. Hosts send drags as scrolls (distance moved since the last one, positive = finger going left) and
@@ -151,7 +153,14 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
 
     override fun onSurfaceAvailable(c: SurfaceContainer) { surface = c; start = SystemClock.uptimeMillis(); shownAt = 0f; lastT = 0f; fromPage = page }
     override fun onSurfaceDestroyed(c: SurfaceContainer) { surface = null }
-    override fun onVisibleAreaChanged(r: Rect) { visible = r }
+    override fun onVisibleAreaChanged(r: Rect) {
+        val split = isSplit(r)
+        card = if (split && isSplit(visible)) Rect(card).apply { union(r) } else Rect(r)
+        visible = Rect(r)
+    }
+    // Half screen: the surface stays full width and only our card (the visible area) shows. Wider than 70% is
+    // just the ‹ › buttons narrowing the visible area.
+    private fun isSplit(r: Rect) = !r.isEmpty && surface?.let { r.width() < it.width * 0.7f } == true
 
     private fun draw() {
         val sc = surface ?: return
@@ -159,10 +168,12 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
         if (sc.width == 0 || sc.height == 0) return
         // The visible area keeps clear of the buttons, which hide themselves after a few seconds; using it left empty
         // bands on the screen. Use the whole width, and stop above the host's bottom bar.
-        val full = Rect(0, 0, sc.width, if (visible.isEmpty) sc.height else visible.bottom)
-        // Pages are laid out for a wide screen (about 2:1). When the head unit shrinks us to a narrower window (split
-        // screen), keep that shape at a smaller size, centred, instead of letting columns run into each other.
-        val area = fitPage(full)
+        val full = if (isSplit(visible)) Rect(card) else Rect(0, 0, sc.width, if (visible.isEmpty) sc.height else visible.bottom)
+        // Pages are laid out for a wide screen (about 2:1). A slightly narrower window keeps that shape, centred;
+        // a half screen card shows one column at a time at full size.
+        val nowCompact = full.width() < full.height() * COMPACT_ASPECT
+        if (nowCompact != compact) { compact = nowCompact; page = if (compact) page * 2 else page / 2; fromPage = page }
+        val area = if (compact) full else fitPage(full)
         val t = (SystemClock.uptimeMillis() - start) / 1000f
         lastT = t
         val dark = carContext.isDarkMode
@@ -176,7 +187,10 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
                 chg.rangeKm(allPer100(TripStore.listCached(carContext))))
             charge.dark = dark
             val canvas = runCatching { sf.lockHardwareCanvas() }.getOrNull() ?: return
-            try { charge.draw(canvas, area, t - chargeAt, st) } finally { sf.unlockCanvasAndPost(canvas) }
+            try {
+                if (!compact) charge.draw(canvas, area, t - chargeAt, st)
+                else { canvas.save(); canvas.clipRect(area); charge.draw(canvas, columnRect(area, CHARGE_PANEL[0], CHARGE_PANEL[1]), t - chargeAt, st); canvas.restore() }
+            } finally { sf.unlockCanvasAndPost(canvas) }
             return
         }
         chargeAt = -1f
@@ -187,29 +201,39 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
         val trips = TripStore.listCached(carContext)
         val usual = allPer100(trips)
         val soc = car.socDisplay ?: car.socBms
-        val kwhLeft = soc?.let { it / 100 * CAPACITY_KWH * (car.soh ?: 100.0) / 100 }
-        val bands = kwhLeft?.let { RangeArt.bands(it, auxKw, recentPer100(trips)) }
+        val kwhLeft = soc?.let { kwhLeft(it, car.soh) }
+        val per100 = recentPer100(listOfNotNull(live.trip?.takeIf { live.recording }) + trips) // same as the phone's Car tab
+        val bands = kwhLeft?.let { RangeArt.bands(it, auxKw, per100) }
         // READY while the car is on and answering. Gear isn't read from the car yet, so no P/D.
         val ready = live.running && live.car.socBms != null
-        val info = HeroArt.Info(if (ready) "READY" else "OFF", ready, soc?.toFloat(), kwhLeft?.let { it / recentPer100(trips) * 100 }, car.outdoorC)
+        val info = HeroArt.Info(if (ready) "READY" else "OFF", ready, soc?.toFloat(), kwhLeft?.let { it / per100 * 100 }, car.outdoorC)
         // this trip while recording, else the last one
         val trip = (live.trip?.takeIf { live.recording } ?: trips.firstOrNull())?.let { tr ->
             TripArt.Info(live.recording && live.trip != null, tr.km, (tr.end - tr.start) / 60_000.0, tr.socStart, tr.socEnd, tr.kwh,
                 tr.per100, usual, tr.avgKmh, if (usual > 0) tr.regenKwh / usual * 100 else 0.0)
         }
-        fun paint(c: Canvas, which: Int, since: Float) = when (which) {
+        fun drawPage(c: Canvas, area: Rect, which: Int, since: Float) = when (which) {
             0 -> art.draw(c, area, since, art.lightLevel(lightsOn, t - lightsAt), kmh, info, intro = t,
                 kw = (live.car.powerKw ?: 0.0).toFloat().takeIf { live.recording } ?: 0f)
             1 -> tripArt.draw(c, area, since, trip)
             2 -> range.draw(c, area, since, bands ?: emptyList(), tally)
             else -> health.draw(c, area, since, car.tyres, car.battMinC, car.battMaxC, car.outdoorC, car.indoorC)
         }
+        fun paint(c: Canvas, slot: Int, since: Float) {
+            if (!compact) { drawPage(c, area, slot, since); return }
+            val cols = COLUMNS[slot / 2]; val h = slot % 2
+            val r = columnRect(area, cols[h], cols[h + 1])
+            c.save(); c.clipRect(area); c.drawColor(if (dark) Color.BLACK else Color.WHITE)
+            // only this column: the neighbour's edge would otherwise peek in at the side
+            c.clipRect(r.left + r.width() * cols[h], area.top.toFloat(), r.left + r.width() * cols[h + 1], area.bottom.toFloat())
+            drawPage(c, r, slot / 2, since); c.restore()
+        }
         val since = t - shownAt
         val k = (since / SLIDE).coerceIn(0f, 1f)
         val canvas = runCatching { sf.lockHardwareCanvas() }.getOrNull() ?: return
         try {
             pageSlide(canvas, area, fromPage, page, k, slideDir, since, if (dark) Color.BLACK else Color.WHITE, ::paint)
-            pageDots(canvas, area, if (k >= 1f) page.toFloat() else fromPage + (page - fromPage) * easeInOutQuint(k), PAGES, dark)
+            pageDots(canvas, area, if (k >= 1f) page.toFloat() else fromPage + (page - fromPage) * easeInOutQuint(k), if (compact) PAGES * 2 else PAGES, dark)
         } finally { sf.unlockCanvasAndPost(canvas) }
     }
 
@@ -223,10 +247,7 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
         val km = trips.sumOf { it.km }; val kwh = trips.sumOf { it.kwh }
         // AC and standing: energy drawn while stopped, from the trip logs
         var standKwh = 0.0; var standH = 0.0
-        trips.forEach { tr -> TripStore.samples(carContext, tr.id).zipWithNext { a, b ->
-            val dt = (b.t - a.t) / 3_600_000.0
-            if (dt in 0.0..0.003 && !(b.kmh > 3) && b.kw > 0) { standKwh += b.kw * dt; standH += dt }
-        } }
+        trips.forEach { tr -> standingDraw(TripStore.samples(carContext, tr.id)).let { (e, h) -> standKwh += e; standH += h } }
         if (standH > 0.05) auxKw = (standKwh / standH).coerceIn(0.2, 3.0)
         val n = "${trips.size} ${if (trips.size == 1) "TRIP" else "TRIPS"}"
         tally = RangeArt.Tally(if (full != null) "SINCE FULL CHARGE  ·  $n" else "SINCE ${chgSoc.roundToInt()}% CHARGE  ·  $n", km,

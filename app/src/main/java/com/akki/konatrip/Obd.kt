@@ -65,6 +65,9 @@ object Kona {
     val SLOW = listOf(
         Req("7E4", "220105"), Req("7E4", "220102"), Req("7E4", "220103"), Req("7E4", "220104"),
         Req("7B3", "220100"), Req("7C6", "22B002"), Req("7A0", "22C00B"),
+        // PROBES, not decoded: climate (7B3) and motor/12 V (7E2) data, logged raw in Share debug data to look for
+        // the climate and electronics power the head unit shows
+        Req("7B3", "220101"), Req("7B3", "220102"), Req("7E2", "2101"), Req("7E2", "2102"),
     )
 
     fun apply(d: CarData, pid: String, r: ByteArray): CarData {

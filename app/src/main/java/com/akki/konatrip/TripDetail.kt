@@ -261,6 +261,18 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
             StatLine("Worst stretch" to "${f(ok.maxOrNull())} kWh/100", "Regen" to "${f(t.regenKwh, 2)} kWh",
                 "Regen as range" to "${f(t.regenKwh / t.per100 * 100)} km")
         }
+        remember(s, t.kwh) { energySplit(s, t.kwh) }?.let { (drive, aux) -> Panel("Where the energy went") {
+            val tot = drive + aux
+            Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
+                if (drive > 0) Box(Modifier.weight(drive.toFloat()).height(10.dp).background(Ink))
+                if (aux > 0) Box(Modifier.weight(aux.toFloat()).height(10.dp).background(Dim))
+            }
+            Row {
+                Stat("Driving", "${(drive / tot * 100).roundToInt()}", "%  ·  ${f(drive, 1)} kWh", Modifier.weight(1f))
+                Stat("Climate + electronics", "${(aux / tot * 100).roundToInt()}", "%  ·  ${f(aux, 1)} kWh", Modifier.weight(1f))
+            }
+            Note("Estimated. The car keeps its own Driving / Climate / Electronics split to itself, so climate + electronics here is what it drew while standing still (${f(aux / max(t.minutes / 60, 1e-6), 2)} kW), over the whole trip.")
+        } }
         Panel("Battery level") {
             TripChart(listOf(Series(remember(ts) { ts.binned { it.soc } }, Ink, "Battery")), "%", ts.xMax, ts.xUnit, c, scrub)
         }

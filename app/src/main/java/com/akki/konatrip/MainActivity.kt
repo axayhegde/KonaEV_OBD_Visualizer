@@ -253,7 +253,7 @@ fun SetupScreen() = Screen {
             }
         }) { Text("Share debug data") }
     }
-    Note("Kona Trips 0.26 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Note("Kona Trips 0.27 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
     Spacer(Modifier.height(8.dp))
 }

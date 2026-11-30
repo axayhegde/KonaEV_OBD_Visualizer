@@ -88,6 +88,49 @@ Android Auto only shows apps that were installed from Google Play. A sideloaded 
 
 ---
 
+## Range calculation
+
+None of the range figures are read from the car. The Kona's own range estimate isn't readable over OBD, so the app works range out from the battery and your logged trips. Every range the app shows (Car tab, Android Auto car page, "Yours" row) uses the same sum. If this logic changes, update this section. The code is `kwhLeft` and `recentPer100` in `Trips.kt`, and `RangeArt` in `CarApp.kt`.
+
+**1. Energy left in the battery**
+
+`energy left = displayed battery % × 39.2 kWh × battery health %`
+
+- **Displayed battery %** is the same % the car's cluster shows (OBD 220105). The BMS's own % (220101) is only used until the displayed one arrives. It reads a few points higher, because it includes the hidden buffers at the top and bottom of the pack (for example BMS 29% while the cluster showed 25%).
+- **39.2 kWh** is the usable capacity Hyundai quotes for this pack, so the hidden buffers are already left out. Set `CAPACITY_KWH` for a 64 kWh car.
+- **Battery health** (SOH, 220105) is the share of the original capacity the pack still holds. An older pack holds less, so the same % means fewer kWh.
+- Driving below 0% is possible on the bottom buffer, but the app doesn't count on it.
+
+**2. Your consumption**
+
+`your kWh/100 km` = the average over your last 500 km of logged trips, newest first, with the newest 100 km counted twice.
+
+- Trip energy is the battery's own volts × amps added up over the trip. This is energy out of the battery, without charging losses, and it matched the car's own kWh/100.
+- Counting the newest 100 km twice makes the figure follow how you drive now, without jumping on one odd trip. Car makers' range estimates work the same way.
+- Trips under 1 km are skipped. Until 5 km are logged, the app assumes 14 kWh/100 km.
+- During a drive, the trip in progress counts as the newest trip.
+
+**3. Range**
+
+`range = energy left ÷ your kWh/100 km × 100`
+
+Example: 88% × 39.2 kWh × 96% health = 33.1 kWh, at 12.8 kWh/100 km = 259 km.
+
+**4. Range at steady speed (Android Auto range page)**
+
+`kWh/100 km at speed v = 6.5 + 0.000972 × v² + (climate and electronics kW × 100 ÷ v)`
+
+- **6.5 kWh/100 km** is tyres and drivetrain at a steady speed. It's a guess (`RangeArt.ROLL`) to be fitted against real highway logs.
+- **0.000972 × v²** is air drag: ½ × 1.2 kg/m³ air × 0.68 m² drag area, at 90% drivetrain efficiency.
+- **Climate and electronics kW** is what the car drew while standing still on your trips since the last charge. Until it's measured, the app uses 0.67 kW. Spread over the km, it matters most at low speed.
+- Each row is the energy left from step 1, divided by that speed's kWh/100.
+
+**5. Where the trip's energy went (trip detail)**
+
+The head unit shows a Driving / Climate / Electronics / Battery care split, but the car doesn't share it over OBD. The trip page estimates two parts instead. **Climate + electronics** = the power the car drew while stopped on that trip, multiplied by the whole trip time. **Driving** is the rest. It appears once a trip has at least a minute of standing still.
+
+**Not modelled yet:** cold weather. A cold battery delivers less energy, and heating it costs energy. This rarely matters in India's climate, so it's left out for now.
+
 ## Other Kona versions
 Things are set up for the **India 39.2 kWh, 90-cell** Kona Electric:
 - Battery capacity is `CAPACITY_KWH = 39.2` in `app/src/main/java/com/akki/konatrip/Trips.kt`. The 64 kWh pack also has 98 cells, but the app reads 96 cell slots and the cell map shows 90.
