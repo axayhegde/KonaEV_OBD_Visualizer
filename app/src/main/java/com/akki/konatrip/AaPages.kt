@@ -177,14 +177,10 @@ fun pageDots(c: Canvas, a: Rect, pos: Float, n: Int, dark: Boolean) {
 }
 
 
-/**
- * Half screen (split screen) cards are too narrow for a whole page, so there each page is shown one column at a time,
- * at full size, and swiping steps through the columns. Column edges per page, as fractions of the 2:1 page width.
- */
-val COLUMNS = listOf(floatArrayOf(0f, 0.635f, 1f), floatArrayOf(0f, SPLIT, 1f), floatArrayOf(0f, SPLIT, 1f), floatArrayOf(0f, 0.52f, 1f))
+/** Split screen: the charging screen shows only its right panel (fractions of the 2:1 page width). */
 val CHARGE_PANEL = floatArrayOf(0.62f, 1f)
 
-/** Narrower than this (width / height) and the pages go column by column. */
+/** Narrower than this (width / height) and the pages switch to their split screen layouts ([CompactArt]). */
 const val COMPACT_ASPECT = 1.6f
 
 /** The 2:1 page rect that puts the column [x0]..[x1] (fractions of the page width) centred in [card], as tall as fits. */

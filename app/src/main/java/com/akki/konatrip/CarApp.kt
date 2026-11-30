@@ -75,7 +75,7 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
     private var surface: SurfaceContainer? = null
     private var visible = Rect()
     private var card = Rect() // half screen: our card, widest seen (the ‹ › buttons may take a bite out of it while they show)
-    private var compact = false // half screen: one column of a page at a time; then [page] counts columns
+    private var compact = false // split screen card: the pages' own narrow layouts ([CompactArt])
     private val art = HeroArt(
         (0..5).map { i -> c.assets.open("aa/off$i.webp").use { android.graphics.BitmapFactory.decodeStream(it) } },
         (0..5).map { i -> c.assets.open("aa/on$i.webp").use { android.graphics.BitmapFactory.decodeStream(it) } },
@@ -83,6 +83,8 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
     private var start = 0L
     private var lightsOn = false
     private var lightsAt = -10f
+    private val compactArt = CompactArt(c.assets.open("aa/off0.webp").use { android.graphics.BitmapFactory.decodeStream(it) },
+        c.assets.open("aa/on0.webp").use { android.graphics.BitmapFactory.decodeStream(it) })
     private val range = RangeArt()
     private val tripArt = TripArt()
     private val health = HealthArt()
@@ -134,8 +136,8 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
     /** Next (+1) or previous (-1) page, wrapping round. */
     private fun go(delta: Int) {
         if (lastT - shownAt < 0.35f) return // one swipe gives scroll and fling events; take the first
-        fromPage = page; page = (page + delta).mod(if (compact) PAGES * 2 else PAGES); slideDir = delta
-        shownAt = lastT; Prefs.setAaPage(carContext, if (compact) page / 2 else page)
+        fromPage = page; page = (page + delta).mod(PAGES); slideDir = delta
+        shownAt = lastT; Prefs.setAaPage(carContext, page)
     }
 
     // Swipes. Hosts send drags as scrolls (distance moved since the last one, positive = finger going left) and
@@ -170,9 +172,8 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
         // bands on the screen. Use the whole width, and stop above the host's bottom bar.
         val full = if (isSplit(visible)) Rect(card) else Rect(0, 0, sc.width, if (visible.isEmpty) sc.height else visible.bottom)
         // Pages are laid out for a wide screen (about 2:1). A slightly narrower window keeps that shape, centred;
-        // a half screen card shows one column at a time at full size.
-        val nowCompact = full.width() < full.height() * COMPACT_ASPECT
-        if (nowCompact != compact) { compact = nowCompact; page = if (compact) page * 2 else page / 2; fromPage = page }
+        // a split screen card gets its own narrow layouts.
+        compact = full.width() < full.height() * COMPACT_ASPECT
         val area = if (compact) full else fitPage(full)
         val t = (SystemClock.uptimeMillis() - start) / 1000f
         lastT = t
@@ -197,7 +198,7 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
         val car = live.car.or(CarStore.load(carContext))
         val kmh = if (live.recording) (live.kmh ?: 0.0).toFloat() else 0f
         if (SystemClock.uptimeMillis() - tallyAt > 60_000) { tallyAt = SystemClock.uptimeMillis(); thread { refreshTally(car) } }
-        art.dark = dark; range.dark = dark; tripArt.dark = dark; health.dark = dark
+        art.dark = dark; compactArt.dark = dark; range.dark = dark; tripArt.dark = dark; health.dark = dark
         val trips = TripStore.listCached(carContext)
         val usual = allPer100(trips)
         val soc = car.socDisplay ?: car.socBms
@@ -219,21 +220,21 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
             2 -> range.draw(c, area, since, bands ?: emptyList(), tally)
             else -> health.draw(c, area, since, car.tyres, car.battMinC, car.battMaxC, car.outdoorC, car.indoorC)
         }
-        fun paint(c: Canvas, slot: Int, since: Float) {
-            if (!compact) { drawPage(c, area, slot, since); return }
-            val cols = COLUMNS[slot / 2]; val h = slot % 2
-            val r = columnRect(area, cols[h], cols[h + 1])
-            c.save(); c.clipRect(area); c.drawColor(if (dark) Color.BLACK else Color.WHITE)
-            // only this column: the neighbour's edge would otherwise peek in at the side
-            c.clipRect(r.left + r.width() * cols[h], area.top.toFloat(), r.left + r.width() * cols[h + 1], area.bottom.toFloat())
-            drawPage(c, r, slot / 2, since); c.restore()
+        fun paint(c: Canvas, which: Int, since: Float) {
+            if (!compact) { drawPage(c, area, which, since); return }
+            when (which) {
+                0 -> compactArt.car(c, area, since, info, lightsOn)
+                1 -> compactArt.trip(c, area, since, trip)
+                2 -> compactArt.range(c, area, since, bands ?: emptyList(), tally)
+                else -> compactArt.health(c, area, since, car.tyres, car.battMinC, car.battMaxC, car.outdoorC, car.indoorC)
+            }
         }
         val since = t - shownAt
         val k = (since / SLIDE).coerceIn(0f, 1f)
         val canvas = runCatching { sf.lockHardwareCanvas() }.getOrNull() ?: return
         try {
             pageSlide(canvas, area, fromPage, page, k, slideDir, since, if (dark) Color.BLACK else Color.WHITE, ::paint)
-            pageDots(canvas, area, if (k >= 1f) page.toFloat() else fromPage + (page - fromPage) * easeInOutQuint(k), if (compact) PAGES * 2 else PAGES, dark)
+            pageDots(canvas, area, if (k >= 1f) page.toFloat() else fromPage + (page - fromPage) * easeInOutQuint(k), PAGES, dark)
         } finally { sf.unlockCanvasAndPost(canvas) }
     }
 
