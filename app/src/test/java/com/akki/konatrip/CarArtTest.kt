@@ -73,7 +73,7 @@ class FourPagesTest {
         val out = File("build/outputs/four").apply { mkdirs() }
         val tyres = listOf(37.0 to 26, 35.0 to 26, 36.0 to 25, 36.0 to 25)
         val bands = RangeArt.bands(0.72 * CAPACITY_KWH * 0.964, 0.67, 13.8)
-        val tally = RangeArt.Tally("SINCE FULL CHARGE  ·  6 TRIPS", 96.2, 28.0, 12.6, 13.1, 2.9, 0.08, 0.0)
+        val tally = RangeArt.Tally("SINCE FULL CHARGE  ·  6 TRIPS", 96.2, 28.0, 12.6, 13.1, 2.9, 0.0)
         val trip = TripArt.Info(true, 18.4, 24.0, 62.0, 55.0, 2.4, 13.0, 13.8, 46.0, 3.1)
         val info = HeroArt.Info("READY", true, 72f, 205.0, 28.0)
         for (dark in listOf(true, false)) {

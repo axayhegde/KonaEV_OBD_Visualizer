@@ -136,6 +136,7 @@ Things are set up for the **India 39.2 kWh, 90-cell** Kona Electric:
 - Battery capacity is `CAPACITY_KWH = 39.2` in `app/src/main/java/com/akki/konatrip/Trips.kt`. The 64 kWh pack also has 98 cells, but the app reads 96 cell slots and the cell map shows 90.
 - Money is shown in ₹. Distances are in km, pressures in psi, and temperatures in °C.
 - The OBD byte offsets come from community tables (evDash, JejuSoul) and were checked on one car. If a value looks wrong, use **Setup → Share debug data** (the latest raw replies from the car) to compare against `Obd.kt`.
+- Four requests at the end of `Kona.SLOW` (climate 7B3 220101/220102, motor 7E2 2101/2102) are probes: they are read and saved in the debug data but not decoded yet. They are there to find the climate and electronics power the head unit shows.
 
 ---
 
@@ -148,7 +149,8 @@ Things are set up for the **India 39.2 kWh, 90-cell** Kona Electric:
 | `Charging.kt` | Charge log, charge curves and cost |
 | `CarApp.kt`, `AaPages.kt` | Android Auto screens, drawn on the car's surface |
 | `Home.kt`, `TripsUi.kt`, `TripDetail.kt`, `Health.kt`, `MainActivity.kt` | Phone screens (Jetpack Compose); Setup is in `MainActivity.kt` |
-| `Charts.kt`, `Ui.kt` | Charts and shared UI pieces |
+| `Charts.kt`, `Ui.kt` | Trip charts (`TripChart`, `EnergyBars`) and shared UI pieces |
+| `Compact.kt` | Android Auto pages for the split-screen card (2/3 and 1/3 of the screen) |
 | `AutoStart.kt` | Starts recording when the phone connects to the car's Bluetooth |
 | `TripBackup.kt` | Backup and restore to a zip in Downloads |
 | `app/src/test/` | Unit tests and Robolectric screenshot tests (`./gradlew testSideDebugUnitTest`) |

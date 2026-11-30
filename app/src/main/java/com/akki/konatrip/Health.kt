@@ -1,7 +1,5 @@
 package com.akki.konatrip
 
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas

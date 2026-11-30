@@ -1,14 +1,11 @@
 package com.akki.konatrip
 
 import android.content.Intent
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +13,6 @@ import android.os.SystemClock
 import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
-import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.SurfaceCallback
@@ -31,7 +27,6 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlin.concurrent.thread
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -253,7 +248,7 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
         val n = "${trips.size} ${if (trips.size == 1) "TRIP" else "TRIPS"}"
         tally = RangeArt.Tally(if (full != null) "SINCE FULL CHARGE  ·  $n" else "SINCE ${chgSoc.roundToInt()}% CHARGE  ·  $n", km,
             (chgSoc - soc).coerceAtLeast(0.0), kwh, if (km >= 1) kwh / km * 100 else Double.NaN, trips.sumOf { it.regenKwh },
-            if (kwh > 0) standKwh / kwh else 0.0, kwh * Prefs.tariff(carContext) * 1.1)
+            kwh * Prefs.tariff(carContext) * 1.1)
     }
 }
 
@@ -540,7 +535,7 @@ private const val PI_F = Math.PI.toFloat()
 class RangeArt {
     class Band(val kmh: Int, val per100: Double, val km: Double)
     class Tally(val sinceLabel: String, val km: Double, val pctUsed: Double, val kwh: Double, val per100: Double,
-                val regenKwh: Double, val auxShare: Double, val rupees: Double)
+                val regenKwh: Double, val rupees: Double)
 
     companion object {
         const val ROLL = 6.5 // GUESS: kWh/100km at steady speed before aero and AC; fit against real highway logs later
@@ -549,7 +544,6 @@ class RangeArt {
         fun bands(kwhLeft: Double, auxKw: Double, mine: Double) =
             listOf(40, 60, 80, 100, 120).map { v -> steadyPer100(v.toDouble(), auxKw).let { Band(v, it, kwhLeft / it * 100) } } +
                 Band(0, mine, kwhLeft / mine * 100)
-        fun easeInOut(x: Float): Float { val k = x.coerceIn(0f, 1f); return if (k < .5f) 4 * k * k * k else 1 - (-2 * k + 2).pow(3) / 2 }
     }
 
     var dark = true

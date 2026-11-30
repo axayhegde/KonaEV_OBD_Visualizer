@@ -6,16 +6,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import androidx.compose.foundation.background
@@ -62,7 +59,6 @@ import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,7 +98,6 @@ private class TripSeries(val s: List<Sample>) {
     /** Distance on the x axis when GPS worked, otherwise minutes. */
     val byKm = totalKm >= 0.5
     val x = DoubleArray(s.size) { if (byKm) km[it] else (s[it].t - s.first().t) / 60000.0 }
-    val xEnd get() = if (byKm) "${f(totalKm)} km" else "${f(x.lastOrNull() ?: 0.0, 0)} min"
 
     private fun idx(v: Double): Int { var lo = 0; var hi = x.size - 1; while (lo < hi) { val m = (lo + hi) / 2; if (x[m] < v) lo = m + 1 else hi = m }; return lo }
 
@@ -206,7 +201,7 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StyleGauge(t.score, Modifier.size(140.dp, 84.dp))
                 Column(Modifier.padding(start = 16.dp)) {
-                    Text(styleLabel(t.score), color = scoreColor(t.score), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text(styleLabel(t.score), color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Note("${t.score} of 100")
                 }
             }
@@ -341,7 +336,7 @@ fun StyleGauge(score: Int, modifier: Modifier) {
             val to = listOf(65f, 85f, 100f)[k]
             drawArc(col.copy(alpha = .25f), 180f + from * 1.8f, (to - from) * 1.8f, false, tl, Size(d, d), style = Stroke(sw))
         }
-        drawArc(scoreColor(score), 180f, 180f * a.value, false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Round))
+        drawArc(Ink, 180f, 180f * a.value, false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Round))
     }
 }
 

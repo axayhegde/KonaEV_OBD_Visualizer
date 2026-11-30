@@ -9,7 +9,6 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.Image
 import android.graphics.BitmapFactory
@@ -36,12 +35,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -52,20 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,19 +56,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -182,7 +158,7 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, goTab: (Int) -> Unit) 
         BtChip(s.running, s.car.socBms != null, connect)
     }
 
-    Car3D(car.tyres, Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
+    CarTurntable(car.tyres, Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
 
     // Charge: a light strip filled to the battery level, range and % beside it
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
@@ -299,17 +275,6 @@ fun PulseDot(color: Color, pulse: Boolean) {
     Box(Modifier.size(8.dp).clip(CircleShape).background(color.copy(alpha = a)))
 }
 
-@Composable
-fun BatteryBar(soc: Double?) {
-    val fill by animateFloatAsState(((soc ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), tween(1400), label = "soc")
-    val c = if ((soc ?: 100.0) > 30) Accent else if ((soc ?: 0.0) > 15) Amber else Red
-    Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-        val r = CornerRadius(size.height / 2)
-        drawRoundRect(Edge, cornerRadius = r)
-        if (fill > 0) drawRoundRect(c, size = Size(size.width * fill, size.height), cornerRadius = r)
-    }
-}
-
 /**
  * The silver Kona from 120 frames pre-rendered off the 3D model ("2019 Hyundai Kona EV" by tonielpro520 on Sketchfab, CC BY 4.0).
  * Still until you drag it; then it follows your finger and coasts to a stop. No 3D engine, so nothing to crash.
@@ -322,7 +287,7 @@ private val TAGS = listOf(Offset(735f, 60f), Offset(600f, 420f), Offset(60f, 20f
 private val TAG_NAMES = listOf("FRONT L", "FRONT R", "REAR L", "REAR R")
 
 @Composable
-fun Car3D(tyres: List<Pair<Double, Int>>?, modifier: Modifier) {
+fun CarTurntable(tyres: List<Pair<Double, Int>>?, modifier: Modifier) {
     val ctx = LocalContext.current
     val frames = remember { ctx.assets.list("car")!!.sorted().map { n -> ctx.assets.open("car/$n").use { it.readBytes() } } }
     val n = frames.size

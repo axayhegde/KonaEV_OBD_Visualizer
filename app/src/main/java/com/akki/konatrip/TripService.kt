@@ -127,7 +127,6 @@ class TripService : Service() {
                         raws["${Kona.FAST.hdr} ${Kona.FAST.pid}"] = raw.trim()
                         val ok = r != null && runCatching { car = Kona.apply(car, Kona.FAST.pid, r) }.isSuccess
                         if (ok) {
-                            if (Prefs.flip(this)) car = car.copy(current = car.current?.let { -it })
                             val q = Kona.SLOW[n++ % Kona.SLOW.size]
                             val (raw2, r2) = elm.query(q)
                             raws["${q.hdr} ${q.pid}"] = raw2.trim()

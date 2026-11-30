@@ -296,9 +296,7 @@ object Prefs {
     /** ₹ per kWh from the wall. GUESS 8 until Akki gives the real tariff. */
     fun tariff(c: Context) = p(c).getFloat("tariff", 8f).toDouble()
     fun setTariff(c: Context, v: Double) = p(c).edit().putFloat("tariff", v.toFloat()).apply()
-    fun flip(c: Context) = p(c).getBoolean("flip", false)
     /** Which Android Auto page was showing last (0-3). */
     fun aaPage(c: Context) = p(c).getInt("aaPage", 0)
     fun setAaPage(c: Context, v: Int) = p(c).edit().putInt("aaPage", v).apply()
-    fun setFlip(c: Context, v: Boolean) = p(c).edit().putBoolean("flip", v).apply()
 }

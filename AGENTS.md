@@ -6,7 +6,7 @@ The human-facing guide is [README.md](README.md). This file is the same process,
 
 ## Ground rules
 - **Never commit secrets.** `*.jks`, `keystore.properties` and `local.properties` are git-ignored. Keep it that way. Never print key passwords in chat or logs.
-- **Don't change app behaviour** unless the owner asks. Version, package name and capacity are the only expected edits.
+- **Don't change app behaviour** unless the owner asks. Don't bring back removed experiments (a live 3D engine crashed on phones; the car is pre-rendered frames in `assets/car`). Version, package name and capacity are the only expected edits.
 - **Protect their data.** Before any uninstall, or a switch between the sideloaded and Play builds, have the owner use **Setup → Back up trips** in the app. Uninstalling deletes every trip.
 - Builds need JDK 17+ and Android SDK platform 36. If Android Studio is installed, use its bundled JDK (`JAVA_HOME` = Android Studio's `jbr`) and its SDK (`ANDROID_HOME`, usually `~/Library/Android/sdk` on macOS, `%LOCALAPPDATA%\Android\Sdk` on Windows, `~/Android/Sdk` on Linux). The first build downloads Gradle 8.10.2 and dependencies, which takes a few minutes.
 
@@ -21,7 +21,7 @@ The human-facing guide is [README.md](README.md). This file is the same process,
 The app is set up for the **India 39.2 kWh** Kona Electric (90 cells, ₹, km, psi, °C).
 - **64 kWh pack:** set `CAPACITY_KWH = 64.0` in `app/src/main/java/com/akki/konatrip/Trips.kt`. The 64 kWh pack has **98** cells: `CarData.cells` in `Obd.kt` holds 96, and the cell map in `Health.kt`/`Home.kt` assumes 90. Tell the owner the cell view may be incomplete until that is extended, using the 220105 reply for the last cells (check it against their debug data first).
 - **Currency:** ₹ is hardcoded in `Charging.kt`, `TripDetail.kt` and `MainActivity.kt` (Setup), and `rupees()` uses Indian digit grouping. Change it only if they ask.
-- OBD decoding is in `Obd.kt` (`Kona.apply`). The byte offsets are community guesses verified on one car. If a reading looks wrong, ask the owner for **Setup → Share debug data** and compare the raw bytes.
+- OBD decoding is in `Obd.kt` (`Kona.apply`). The last four `Kona.SLOW` requests are undecoded probes, logged raw only; leave them unless the owner asks. The byte offsets are community guesses verified on one car. If a reading looks wrong, ask the owner for **Setup → Share debug data** and compare the raw bytes.
 
 ## Step 2: Build and install the phone app (sideload)
 1. The phone needs Developer options and USB debugging on (tap Build number 7 times). Connect it and accept the debugging prompt. Check with `adb devices`.
