@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -177,11 +178,20 @@ fun SetupScreen() = Screen {
         val act = ctx as android.app.Activity
         var car by remember { mutableStateOf(AutoStart.car(ctx)) }
         val bg = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        var disclose by remember { mutableStateOf(false) }
         val sheet = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
             car = AutoStart.car(ctx)
             // GPS for trips that start while the phone is in your pocket needs location "Allow all the time"
-            if (car != null && ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            if (car != null && ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) disclose = true
         }
+        // Play policy: explain background location in-app before Android's "Allow all the time" screen
+        if (disclose) AlertDialog(
+            onDismissRequest = { disclose = false },
+            title = { Text("Location in the background") },
+            text = { Text("Kona Trips collects your location to draw the route of each trip, even when the app is closed or not in use. This only happens while a trip is recording, which starts when your phone connects to your car and shows a notification.\n\nYour routes stay on this phone. They are never uploaded or shared.\n\nOn the next screen, choose \"Allow all the time\".") },
+            confirmButton = { TextButton(onClick = { disclose = false; bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("Continue") } },
+            dismissButton = { TextButton(onClick = { disclose = false }) { Text("Not now", color = Dim) } },
+        )
         if (car == null) {
             Note("Pick your car's Bluetooth (the one your phone uses for calls in the Kona). Trips then start by themselves when the phone connects to it, and stop when you leave.")
             OutlinedButton(onClick = { AutoStart.pick(act) { sheet.launch(IntentSenderRequest.Builder(it).build()) } }) { Text("Choose your car") }
@@ -189,7 +199,7 @@ fun SetupScreen() = Screen {
             Note("Starts by itself when your phone connects to $car, and stops when it disconnects.")
             if (ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 Note("For the route map on these trips, set Location to \"Allow all the time\".")
-                TextButton(onClick = { bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("Allow location all the time") }
+                TextButton(onClick = { disclose = true }) { Text("Allow location all the time") }
             }
             TextButton(onClick = { AutoStart.forget(ctx); car = null }) { Text("Turn off", color = Dim) }
         }
@@ -226,7 +236,8 @@ fun SetupScreen() = Screen {
             }
         }) { Text("Share debug data") }
     }
-    Note("Kona Trips 0.27 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Note("Kona Trips 0.28 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/axayhegde/KonaEV_OBD_Visualizer/blob/main/PRIVACY.md"))) }) { Text("Privacy policy", color = Dim) }
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
     Spacer(Modifier.height(8.dp))
 }
