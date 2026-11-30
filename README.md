@@ -162,3 +162,6 @@ Everything is stored only on the phone. The app makes two kinds of network reque
 
 ## Credits
 The car renders are made from ["2019 Hyundai Kona EV"](https://sketchfab.com/) by tonielpro520 on Sketchfab, licensed CC BY 4.0. Maps © OpenStreetMap contributors. PID tables thanks to the evDash and JejuSoul projects.
+
+## Licence
+The code is MIT licensed (see `LICENSE`). The car renders in `app/src/main/assets/car` and `app/src/main/assets/aa` keep the 3D model's CC BY 4.0 licence and its credit above. Hyundai and Kona are trademarks of Hyundai Motor Company. This project is not affiliated with Hyundai.
