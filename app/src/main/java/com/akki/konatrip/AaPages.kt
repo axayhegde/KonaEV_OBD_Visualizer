@@ -177,6 +177,19 @@ fun pageDots(c: Canvas, a: Rect, pos: Float, n: Int, dark: Boolean) {
 }
 
 
+/** Split screen: the charging screen shows only its right panel (fractions of the 2:1 page width). */
+val CHARGE_PANEL = floatArrayOf(0.62f, 1f)
+
+/** Narrower than this (width / height) and the pages switch to their split screen layouts ([CompactArt]). */
+const val COMPACT_ASPECT = 1.6f
+
+/** The 2:1 page rect that puts the column [x0]..[x1] (fractions of the page width) centred in [card], as tall as fits. */
+fun columnRect(card: Rect, x0: Float, x1: Float): Rect {
+    val h = minOf(card.height().toFloat(), card.width() / ((x1 - x0) * 2f)); val w = 2 * h
+    val left = card.exactCenterX() - (x0 + x1) / 2 * w; val top = card.top + (card.height() - h) / 2
+    return Rect(left.roundToInt(), top.roundToInt(), (left + w).roundToInt(), (top + h).roundToInt())
+}
+
 /** Narrowest shape the pages are laid out for (width / height). */
 const val MIN_ASPECT = 2.0f
 

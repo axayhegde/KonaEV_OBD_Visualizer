@@ -90,7 +90,20 @@ class FourPagesTest {
             }
             val name = if (dark) "night" else "day"
             // narrowest full-height shape, and a split-screen half window
-            for ((tag, w, h) in listOf(Triple("narrow", 1240, 620), Triple("split", 700, 620))) for (i in 0..3) {
+            // split screen cards: 2/3 of the screen (as on Akki's head unit) and 1/3
+            val cp = CompactArt(bmp("aa/off0.webp"), bmp("aa/on0.webp")).also { it.dark = dark }
+            for ((tag, w) in listOf("two-thirds" to 570, "one-third" to 360)) for (i in 0..3) {
+                val b = Bitmap.createBitmap(w, 455, Bitmap.Config.ARGB_8888); val c = Canvas(b); val card = Rect(0, 0, w, 455)
+                when (i) {
+                    0 -> cp.car(c, card, 6f, info, dark)
+                    1 -> cp.trip(c, card, 6f, trip)
+                    2 -> cp.range(c, card, 6f, bands, tally)
+                    else -> cp.health(c, card, 6f, tyres, 25, 27, 28.0, 24.0)
+                }
+                pageDots(c, card, i.toFloat(), 4, dark)
+                File(out, "$name-$tag-${i + 1}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            for ((tag, w, h) in listOf(Triple("narrow", 1240, 620))) for (i in 0..3) {
                 val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
                 val ar = fitPage(Rect(0, 0, w, h))
                 when (i) {

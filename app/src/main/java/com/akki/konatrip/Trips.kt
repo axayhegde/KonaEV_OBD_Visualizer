@@ -139,14 +139,19 @@ fun tips(t: TripSummary): List<String> = buildList {
 }
 
 /** kWh/100km over the most recent ~100 km of driving (newest trips first). */
+/**
+ * Your kWh per 100 km for range estimates, newest trips first. Like the car's own range estimate: up to the last
+ * 500 km, with the newest 100 km counted twice, so it follows how you drive now without jumping on one odd trip.
+ */
 fun recentPer100(trips: List<TripSummary>): Double {
-    var km = 0.0; var e = 0.0
+    var km = 0.0; var w = 0.0; var e = 0.0
     for (t in trips) {
         if (t.km < 1 || t.kwh <= 0) continue
-        km += t.km; e += t.kwh
-        if (km >= 100) break
+        val k = if (km < 100) 2.0 else 1.0
+        w += t.km * k; e += t.kwh * k; km += t.km
+        if (km >= 500) break
     }
-    return if (km >= 5) e / km * 100 else 14.0 // GUESS: typical 39 kWh Kona figure until 5 km are logged
+    return if (km >= 5) e / w * 100 else 14.0 // GUESS: typical 39 kWh Kona figure until 5 km are logged
 }
 
 object TripStore {
@@ -259,6 +264,30 @@ fun trimIdleTail(s: List<Sample>): List<Sample> {
 
 /** Usable battery capacity of the 39.2 kWh Kona Electric. */
 const val CAPACITY_KWH = 39.2
+
+/**
+ * Climate + electronics, measured as what the car draws while standing still (GPS under 3 km/h): (kWh, hours).
+ * The car's own Driving/Climate/Electronics split isn't readable over OBD, so this is the estimate behind it.
+ */
+fun standingDraw(s: List<Sample>): Pair<Double, Double> {
+    var kwh = 0.0; var h = 0.0
+    s.zipWithNext { a, b ->
+        val dt = (b.t - a.t) / 3_600_000.0
+        if (dt in 0.0..0.003 && b.kmh < 3 && b.kw > 0) { kwh += b.kw * dt; h += dt }
+    }
+    return kwh to h
+}
+
+/** Trip energy split into (driving, climate + electronics) kWh, or null with under a minute stopped to measure from. */
+fun energySplit(s: List<Sample>, tripKwh: Double): Pair<Double, Double>? {
+    val (kwh, h) = standingDraw(s)
+    if (h < 1.0 / 60 || tripKwh <= 0 || s.size < 2) return null
+    val aux = (kwh / h * (s.last().t - s.first().t) / 3_600_000.0).coerceAtMost(tripKwh)
+    return (tripKwh - aux) to aux
+}
+
+/** Energy left at [soc] %, allowing for battery health. Range = this / your recent kWh per 100 km. */
+fun kwhLeft(soc: Double, soh: Double?) = soc / 100 * CAPACITY_KWH * (soh ?: 100.0) / 100
 
 object Prefs {
     private fun p(c: Context) = c.getSharedPreferences("kona", Context.MODE_PRIVATE)
