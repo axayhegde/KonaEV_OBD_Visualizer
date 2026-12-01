@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -96,6 +97,13 @@ fun App() {
     val car = live.car.or(saved)
     val savedAt = remember(live.running, live.recording, live.status) { CarStore.savedAt(ctx) }
     BackHandler(open != null) { open = null }
+    // Ask again on launch if location was turned off (or "all the time" is missing once a car is chosen)
+    val askLocation = rememberLocationAsk()
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!asked) { asked = true
+            if (!has(ctx, Manifest.permission.ACCESS_FINE_LOCATION) || (AutoStart.car(ctx) != null && !has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION))) askLocation() }
+    }
     Scaffold(
         containerColor = Bg,
         bottomBar = {
@@ -141,6 +149,29 @@ fun Screen(content: @Composable () -> Unit) = Column(
     verticalArrangement = Arrangement.spacedBy(12.dp),
 ) { content() }
 
+fun has(ctx: android.content.Context, p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+// Play policy: explain location use in-app before Android's prompts. Android asks for location first, then "Allow all the time".
+@Composable
+fun rememberLocationAsk(): () -> Unit {
+    val ctx = LocalContext.current
+    var show by remember { mutableStateOf(false) }
+    val bg = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val fg = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (it[Manifest.permission.ACCESS_FINE_LOCATION] == true) bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
+    if (show) AlertDialog(
+        onDismissRequest = { show = false },
+        title = { Text("Location in the background") },
+        text = { Text("Kona Trips collects your location to draw the route of each trip, even when the app is closed or not in use. This only happens while a trip is recording, which starts when your phone connects to your car and shows a notification.\n\nYour routes stay on this phone. They are never uploaded or shared.\n\nNext, Android asks for location. Choose \"Allow all the time\".") },
+        confirmButton = { TextButton(onClick = { show = false
+            if (has(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            else fg.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = { show = false }) { Text("Not now", color = Dim) } },
+    )
+    return { show = true }
+}
+
 // ---------- Setup ----------
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,29 +210,20 @@ fun SetupScreen() = Screen {
     Panel("Start automatically") {
         val act = ctx as android.app.Activity
         var car by remember { mutableStateOf(AutoStart.car(ctx)) }
-        val bg = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-        var disclose by remember { mutableStateOf(false) }
+        val askLocation = rememberLocationAsk()
         val sheet = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
             car = AutoStart.car(ctx)
             // GPS for trips that start while the phone is in your pocket needs location "Allow all the time"
-            if (car != null && ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) disclose = true
+            if (car != null && !has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) askLocation()
         }
-        // Play policy: explain background location in-app before Android's "Allow all the time" screen
-        if (disclose) AlertDialog(
-            onDismissRequest = { disclose = false },
-            title = { Text("Location in the background") },
-            text = { Text("Kona Trips collects your location to draw the route of each trip, even when the app is closed or not in use. This only happens while a trip is recording, which starts when your phone connects to your car and shows a notification.\n\nYour routes stay on this phone. They are never uploaded or shared.\n\nOn the next screen, choose \"Allow all the time\".") },
-            confirmButton = { TextButton(onClick = { disclose = false; bg.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("Continue") } },
-            dismissButton = { TextButton(onClick = { disclose = false }) { Text("Not now", color = Dim) } },
-        )
         if (car == null) {
             Note("Pick your car's Bluetooth (the one your phone uses for calls in the Kona). Trips then start by themselves when the phone connects to it, and stop when you leave.")
             OutlinedButton(onClick = { AutoStart.pick(act) { sheet.launch(IntentSenderRequest.Builder(it).build()) } }) { Text("Choose your car") }
         } else {
             Note("Starts by itself when your phone connects to $car, and stops when it disconnects.")
-            if (ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            if (!has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
                 Note("For the route map on these trips, set Location to \"Allow all the time\".")
-                TextButton(onClick = { disclose = true }) { Text("Allow location all the time") }
+                TextButton(onClick = askLocation) { Text("Allow location all the time") }
             }
             TextButton(onClick = { AutoStart.forget(ctx); car = null }) { Text("Turn off", color = Dim) }
         }
@@ -238,7 +260,7 @@ fun SetupScreen() = Screen {
             }
         }) { Text("Share debug data") }
     }
-    Note("Kona Trips 0.29 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Note("Kona Trips 0.30 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/axayhegde/KonaEV_OBD_Visualizer/blob/main/PRIVACY.md"))) }) { Text("Privacy policy", color = Dim) }
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
     Spacer(Modifier.height(8.dp))
