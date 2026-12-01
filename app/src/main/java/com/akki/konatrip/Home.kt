@@ -137,7 +137,7 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, goTab: (Int) -> Unit) 
     val connect = {
         when {
             s.running -> TripService.stop(ctx)
-            Prefs.dongle(ctx) == null -> goTab(4)
+            Prefs.dongle(ctx) == null -> goTab(5)
             else -> launcher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
         }
     }

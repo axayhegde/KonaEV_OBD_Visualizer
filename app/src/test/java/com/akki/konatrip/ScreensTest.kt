@@ -102,4 +102,44 @@ class ScreensTest {
         assertEquals(252, ChargeLog.readings(ctx, s).size)
         shot("charge_detail") { ChargeDetail(s, 13.5, false, {}, {}) }
     }
+
+    private fun maintenanceData(): android.content.Context {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val now = System.currentTimeMillis(); val d = 86_400_000L
+        (0 until 24).forEach { k ->
+            val id = now - (88 - k * 3.7).toLong() * d
+            val w = TripWriter(ctx, id)
+            samples.take(500).forEachIndexed { i, it -> w.add(it.copy(t = id + it.t, auxV = if (i == 0) 12.45 + 0.1 * sin(k * 1.3) else 14.1,
+                cellMin = 3.78 - (if (k > 20) 0.06 else if (k % 5 == 0) 0.0 else 0.02), cellMax = 3.78, kmh = it.kmh * (0.4 + (k % 4) * 0.45))) }
+            w.finish()
+        }
+        Logbook.save(ctx, LogEntry(1, "tyres", now - 640 * d, 12_100, 31_600.0, title = "4 new tyres", note = "Michelin Primacy 4", everyKm = 10_000))
+        Logbook.save(ctx, LogEntry(2, "rotation", now - 240 * d, 20_850, 400.0, everyKm = 10_000))
+        Logbook.save(ctx, LogEntry(3, "rotation", now - 50 * d, 52_000, 400.0, note = "Cross", everyKm = 10_000))
+        Logbook.save(ctx, LogEntry(4, "battery12v", now - 845 * d, 6_400, 6_200.0, note = "Amaron 45 Ah", everyMonths = 36))
+        Logbook.save(ctx, LogEntry(5, "other", now - 180 * d, 44_300, 900.0, title = "Wiper blades"))
+        Logbook.save(ctx, LogEntry(6, "service", now - 640 * d, 41_400, 6_400.0, title = "2nd service", place = "Hyundai, Indiranagar"))
+        Logbook.save(ctx, LogEntry(7, "service", now - 270 * d, 53_620, 5_250.0, title = "3rd service", place = "Hyundai, Indiranagar",
+            items = listOf(LineItem("Brake fluid", false, 1100.0), LineItem("Cabin air filter", false, 850.0), LineItem("Reduction gear oil", false, 900.0),
+                LineItem("Wheel alignment and balancing", true, 600.0), LineItem("Periodic maintenance", true, 1200.0)),
+            note = "Advised: replace coolant at 60,000 km.", everyKm = 10_000, everyMonths = 12))
+        return ctx
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h2000dp-xxhdpi")
+    fun maintenanceBattery() { maintenanceData(); shot("maintenance_battery") { MaintenanceScreen(car.copy(cells = List(96) { if (it < 90) 3.78 - (if (it == 40) 0.06 else 0.0) else null })) } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1700dp-xxhdpi")
+    fun maintenanceCarLogs() { maintenanceData(); shot("maintenance_car_logs") { MaintenanceScreen(car, startPart = 1) } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1500dp-xxhdpi")
+    fun maintenanceService() { maintenanceData(); shot("maintenance_service") { MaintenanceScreen(car, startPart = 2) } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1300dp-xxhdpi")
+    fun maintenanceVisit() { maintenanceData(); shot("maintenance_visit") { MaintenanceScreen(car, startPart = 2, startOpen = 7) } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h2400dp-xxhdpi")
+    fun tripsSpeed() { maintenanceData(); shot("trips_speed") { TripsScreen(LiveState()) {} } }
+
+    @Test fun app() { maintenanceData(); shot("app") { App() } }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -101,7 +102,7 @@ fun App() {
             NavigationBar(containerColor = Bg, tonalElevation = 0.dp) {
                 val bolt = painterResource(R.drawable.ic_bolt)
                 listOf("Car" to rememberVectorPainter(Icons.Filled.Home), "Trips" to rememberVectorPainter(Icons.AutoMirrored.Filled.List), "Charging" to bolt,
-                    "Health" to rememberVectorPainter(Icons.Filled.Favorite), "Setup" to rememberVectorPainter(Icons.Filled.Settings))
+                    "Health" to rememberVectorPainter(Icons.Filled.Favorite), "Upkeep" to rememberVectorPainter(Icons.Filled.Build), "Setup" to rememberVectorPainter(Icons.Filled.Settings))
                     .forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(
                             selected = tab == i && open == null, onClick = { tab = i; open = null },
@@ -127,6 +128,7 @@ fun App() {
                        ChargingScreen(ChargeLog.withLive(sessions, live.charge), remember { allPer100(TripStore.listCached(ctx)) }, live.charge != null) {
                            ChargeLog.update(ctx, it); edits++ } }
                 3 -> HealthScreen(live, car, savedAt)
+                4 -> MaintenanceScreen(car)
                 else -> SetupScreen()
             }
         }
@@ -236,7 +238,7 @@ fun SetupScreen() = Screen {
             }
         }) { Text("Share debug data") }
     }
-    Note("Kona Trips 0.28 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Note("Kona Trips 0.29 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/axayhegde/KonaEV_OBD_Visualizer/blob/main/PRIVACY.md"))) }) { Text("Privacy policy", color = Dim) }
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
     Spacer(Modifier.height(8.dp))
