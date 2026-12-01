@@ -27,6 +27,9 @@ object TripBackup {
             File(c.filesDir, "charges.csv").takeIf { it.exists() }?.let { f ->
                 z.putNextEntry(ZipEntry("charges.csv")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
             }
+            Logbook.file(c).takeIf { it.exists() }?.let { f ->
+                z.putNextEntry(ZipEntry("logbook.json")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+            }
             ChargeLog.readingsDir(c).listFiles().orEmpty().filter { it.isFile }.forEach { f ->
                 z.putNextEntry(ZipEntry("charge-readings/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
             }
@@ -43,6 +46,7 @@ object TripBackup {
                 val e = z.nextEntry ?: break
                 val name = File(e.name).name // flat names only, so nothing escapes the trips folder
                 if (e.name == "charges.csv") { File(c.filesDir, "charges.csv").takeIf { !it.exists() || it.length() == 0L }?.outputStream()?.use { z.copyTo(it) }; continue }
+                if (e.name == "logbook.json") { Logbook.merge(c, z.readBytes().decodeToString()); continue }
                 if (e.name.startsWith("charge-readings/") && name.isNotEmpty()) {
                     File(ChargeLog.readingsDir(c).apply { mkdirs() }, name).takeIf { !it.exists() }?.outputStream()?.use { z.copyTo(it) }; continue
                 }

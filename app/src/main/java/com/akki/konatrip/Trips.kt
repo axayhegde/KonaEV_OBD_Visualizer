@@ -223,7 +223,7 @@ object TripStore {
     }
 
     fun delete(c: Context, id: Long) {
-        File(dir(c), "$id.route").delete(); File(dir(c), "$id.place").delete(); File(dir(c), "$id.csv").delete(); File(dir(c), "$id.sum").delete() }
+        File(dir(c), "$id.route").delete(); File(dir(c), "$id.place").delete(); File(dir(c), "$id.stat").delete(); File(dir(c), "$id.csv").delete(); File(dir(c), "$id.sum").delete() }
 
     /** Finishes trips left half-written if the app was killed mid-drive. */
     fun recover(c: Context) {
@@ -246,7 +246,10 @@ class TripWriter(private val c: Context, val id: Long) {
 
     fun add(s: Sample) { samples += s; out.write(s.csv() + "\n"); out.flush() }
     fun summary() = summarize(id, samples) // ponytail: full rescan each second; fine for trips of several hours
-    fun finish() { out.close(); TripStore.save(c, id, samples) }
+    fun finish() {
+        out.close(); TripStore.save(c, id, samples)
+        runCatching { CareAlerts.check(c, samples.lastOrNull { !it.odo.isNaN() }?.odo?.toInt()) }
+    }
 }
 
 /** True when the car is moving: GPS speed, or the odometer ticked over since [prev]. */

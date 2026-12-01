@@ -87,7 +87,7 @@ fun TripsScreen(live: LiveState, open: (TripSummary) -> Unit) {
         item { Header("Trips", if (trips.isEmpty()) "Every drive is recorded here automatically" else "${trips.size} ${if (trips.size == 1) "drive" else "drives"} · ${f(trips.sumOf { it.km }, 0)} km in total") }
         if (trips.isEmpty()) item {
             Panel { Note("No trips yet. Tap Start on the Car tab, then go for a drive. Each trip appears here with its route, energy and battery data.") }
-        } else { item { WeekCard(trips, usual) }; item { AllTime(trips) } }
+        } else { item { WeekCard(trips, usual) }; item { AllTime(trips) }; item { SpeedEfficiency(trips, remember { CarStore.load(ctx).soh }) } }
         trips.groupBy { dayLabel(it.start) }.forEach { (day, list) ->
             item(key = "h$day") { Text(day.uppercase(), color = Dim, fontSize = 12.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
             items(list, key = { it.id }) { t -> TripCard(t, usual) { open(t) } }
