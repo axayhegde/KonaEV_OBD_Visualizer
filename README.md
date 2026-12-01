@@ -6,7 +6,25 @@ All data stays on the phone. There is no account, server or analytics.
 
 > **Using an AI coding agent?** Point it at [`AGENTS.md`](AGENTS.md). It holds step-by-step setup instructions written for agents (Claude Code, Codex, Cursor and others). For example: *"Read AGENTS.md and set this app up for my car."*
 
-Only the code is shared; there is no ready-made app to download. You build it yourself.
+**Get the app:** [Kona Trips on Google Play](https://play.google.com/store/apps/details?id=dev.akki.konacluster) (open testing, India). To join the test first, open [play.google.com/apps/testing/dev.akki.konacluster](https://play.google.com/apps/testing/dev.akki.konacluster) on your phone. Version 0.30 is waiting for Google's review, so these links may not work until it is approved. You can also build it yourself with the steps below.
+
+## Screenshots
+
+| Car | Trips | Trip detail | Health |
+|---|---|---|---|
+| <img src="docs/screenshots/car.png" width="200" alt="Car tab"> | <img src="docs/screenshots/trips.png" width="200" alt="Trips tab"> | <img src="docs/screenshots/trip-detail.png" width="200" alt="Trip detail"> | <img src="docs/screenshots/health.png" width="200" alt="Health tab"> |
+
+| Charging | Upkeep: battery | Upkeep: car logs |
+|---|---|---|
+| <img src="docs/screenshots/charging.png" width="200" alt="Charging tab"> | <img src="docs/screenshots/upkeep-battery.png" width="200" alt="Upkeep battery trends"> | <img src="docs/screenshots/upkeep-car-logs.png" width="200" alt="Upkeep car logs"> |
+
+**Android Auto**
+
+| | |
+|---|---|
+| <img src="docs/screenshots/aa-car.png" width="400" alt="Android Auto car page"> | <img src="docs/screenshots/aa-trip.png" width="400" alt="Android Auto current trip"> |
+| <img src="docs/screenshots/aa-range.png" width="400" alt="Android Auto range and since full charge"> | <img src="docs/screenshots/aa-tyres.png" width="400" alt="Android Auto tyres and temperatures"> |
+| <img src="docs/screenshots/aa-charging.png" width="400" alt="Android Auto charging screen"> | |
 
 ---
 
@@ -161,7 +179,7 @@ Data on the phone (app-private storage): `files/trips/<id>.csv` (one row per ~se
 Everything is stored only on the phone. The app makes two kinds of network request: map tiles from OpenStreetMap, and place names for trip start and end points from Android's geocoder (Google). Backups and shared debug files leave the phone only when you choose to share them.
 
 ## Credits
-The car renders are made from ["2019 Hyundai Kona EV"](https://sketchfab.com/) by tonielpro520 on Sketchfab, licensed CC BY 4.0. Maps © OpenStreetMap contributors. PID tables thanks to the evDash and JejuSoul projects.
+The car renders are made from ["2019 Hyundai Kona EV"](https://sketchfab.com/3d-models/2019-hyundai-kona-ev-9d48397817094507a4e77f526b0cdb9e) by tonielpro520 on Sketchfab, licensed CC BY 4.0. Maps © OpenStreetMap contributors. PID tables thanks to the evDash and JejuSoul projects.
 
 ## Licence
 The code is MIT licensed (see `LICENSE`). The car renders in `app/src/main/assets/car` and `app/src/main/assets/aa` keep the 3D model's CC BY 4.0 licence and its credit above. Hyundai and Kona are trademarks of Hyundai Motor Company. This project is not affiliated with Hyundai.
