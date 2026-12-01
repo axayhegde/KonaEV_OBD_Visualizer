@@ -263,6 +263,7 @@ fun SetupScreen() = Screen {
     Note("Kona Trips 0.30 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/axayhegde/KonaEV_OBD_Visualizer/blob/main/PRIVACY.md"))) }) { Text("Privacy policy", color = Dim) }
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
+    TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://sketchfab.com/3d-models/2019-hyundai-kona-ev-9d48397817094507a4e77f526b0cdb9e"))) }) { Text("3D model on Sketchfab", color = Dim) }
     Spacer(Modifier.height(8.dp))
 }
 
