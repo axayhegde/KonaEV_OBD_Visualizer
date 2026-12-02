@@ -168,10 +168,6 @@ class ScreensTest {
     fun designerCar() { val ctx = withTrip(); Dash.setCar(ctx, myCar)
         shot("designer_car") { DesignerScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, {}, startTab = 1) } }
 
-    @Test @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
-    fun carPreviewPage() { val ctx = withTrip(); Dash.setCar(ctx, myCar)
-        shot("designer_car_preview") { DesignerScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, {}, startTab = 1, startPreview = "car") } }
-
     @Test @Config(sdk = [34], qualifiers = "w412dp-h1800dp-xxhdpi")
     fun setupUnits() = shot("setup_units") { SetupScreen() }
 

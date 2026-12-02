@@ -1,9 +1,12 @@
 package com.akki.konatrip
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,231 +18,346 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
-/** Screen shapes the car preview can show: the full head unit screen and the two split screen cards. */
-private val SHAPES = listOf("Full screen" to 1280f / 620f, "Split, wide" to 1.25f, "Split, narrow" to 0.8f)
+/** Car screen shapes the preview can show: the full head unit screen and the two split screen cards. */
+private val SHAPES = listOf("Full" to 1280f / 620f, "Split ⅔" to 1.25f, "Split ⅓" to 0.8f)
 
 /**
- * The dashboard designer: pick, order and remove what the phone's Car tab and each car screen page show, with
- * live readings next to every choice and a live preview. Changes save as you make them; Reset brings back the default.
+ * The dashboard designer. A live preview stays pinned on top; under it, what's on the dashboard now (drag ≡ to
+ * reorder, drag past the end or tap ✕ to remove), then everything you can add, as cards showing what each one
+ * looks like. Every change saves at once and shows in the preview.
  */
 @Composable
-fun DesignerScreen(live: LiveState, car: CarData, savedAt: Long, back: () -> Unit, startTab: Int = 0, startPreview: String? = null) {
+fun DesignerScreen(live: LiveState, car: CarData, savedAt: Long, back: () -> Unit, startTab: Int = 0) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var phone by remember { mutableStateOf(Dash.phone(ctx)) }
     var pages by remember { mutableStateOf(Dash.car(ctx)) }
     var sel by rememberSaveable { mutableIntStateOf(0) }
-    var picker by remember { mutableStateOf<String?>(null) } // "phone", "tiles" or "page"
-    var preview by rememberSaveable { mutableStateOf(startPreview) }
+    var shape by rememberSaveable { mutableIntStateOf(0) }
+    var night by rememberSaveable { mutableStateOf(true) }
+    var reset by remember { mutableStateOf(false) }
     val trips = remember { TripStore.list(ctx) }
     val tally by produceState<RangeArt.Tally?>(null) { value = withContext(Dispatchers.IO) { sinceCharge(ctx, car)?.first } }
     val snap = Snap(car, live, trips, tally)
+    val painter = remember { CarPainter(ctx.assets) }
     fun savePhone(l: List<String>) { phone = l; Dash.setPhone(ctx, l) }
     fun savePages(l: List<CarPage>) { pages = l; Dash.setCar(ctx, l); sel = sel.coerceIn(0, l.size - 1) }
-    BackHandler(preview != null) { preview = null }
-    BackHandler(preview == null) { back() }
+    BackHandler { back() }
 
-    when (preview) {
-        "phone" -> { Column(Modifier.fillMaxSize()) {
-            PreviewBar("Car tab") { preview = null }
-            Box(Modifier.weight(1f)) { HomeScreen(live, car, savedAt, dash = phone) {} }
-        }; return }
-        "car" -> { CarPreviewPage(pages, sel, snap) { preview = null }; return }
-    }
+    Column(Modifier.fillMaxSize().background(Bg)) {
+        // ---- title and tabs ----
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = back) { Text("‹ Done", color = Ink, fontSize = 16.sp) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { reset = true }) { Text("Reset", color = Dim) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Dashboards", fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Ink, modifier = Modifier.weight(1f))
+            Segmented(listOf("Phone", "Car screen"), tab) { tab = it }
+        }
 
-    Screen {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = back) { Text("‹ Car", color = Ink, fontSize = 16.sp) }
-        }
-        Header("Dashboards", "Choose what each screen shows. Changes save as you go.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Phone", "Car screen").forEachIndexed { i, n -> Chip(n, if (tab == i) Ink else Dim, Modifier.clickable { tab = i }) }
-        }
-        if (tab == 0) {
-            Panel("Car tab") {
-                Note("Big items fill the width; readings sit two to a row, in this order.")
-                phone.forEachIndexed { i, id ->
-                    val w = Widgets.get(id) ?: return@forEachIndexed
-                    ItemRow(w.label, if (w.big) "Section" else w.read(snap).let { "${it.value} ${it.unit}".trim() },
-                        up = if (i > 0) { { savePhone(phone.move(i, -1)) } } else null,
-                        down = if (i < phone.size - 1) { { savePhone(phone.move(i, 1)) } } else null,
-                        remove = if (phone.size > 1) { { savePhone(phone - id) } } else null)
+        // ---- live preview, pinned ----
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (tab == 0) {
+                Box(Modifier.width(188.dp).height(330.dp).clip(RoundedCornerShape(26.dp)).border(BorderStroke(5.dp, Edge), RoundedCornerShape(26.dp)).padding(5.dp).clip(RoundedCornerShape(21.dp))) {
+                    Scaled(412.dp, Modifier.fillMaxSize(), fit = false) { HomeScreen(live, car, savedAt, dash = phone, preview = true) {} }
                 }
-                TextButton(onClick = { picker = "phone" }) { Text("+ Add", color = Ink) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { preview = "phone" }) { Text("Preview", color = Ink) }
-                TextButton(onClick = { savePhone(Dash.PHONE_DEFAULT) }) { Text("Reset to default", color = Dim) }
-            }
-        } else {
-            CarPreview(pages, sel, snap, SHAPES[0].second, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), night = true) { sel = (sel + it).mod(pages.size) }
-            Note("Live preview of the car screen. Swipe it, or tap a page below.")
-            Panel("Pages") {
-                pages.forEachIndexed { i, pg ->
-                    ItemRow(pg.name, if (pg.builtin != null) "Built in" else "${pg.tiles.size} of ${Dash.MAX_TILES} readings", selected = i == sel,
-                        onClick = { sel = i },
-                        up = if (i > 0) { { savePages(pages.move(i, -1)); sel = i - 1 } } else null,
-                        down = if (i < pages.size - 1) { { savePages(pages.move(i, 1)); sel = i + 1 } } else null,
-                        remove = if (pages.size > 1) { { savePages(pages.filterIndexed { k, _ -> k != i }) } } else null)
+                Text("Live preview · scroll it", color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            } else {
+                val w = when (shape) { 0 -> 1f; 1 -> 0.62f; else -> 0.42f }
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    CarPreview(painter, pages, sel, snap, SHAPES[shape].second,
+                        Modifier.fillMaxWidth(w).clip(RoundedCornerShape(10.dp)).border(BorderStroke(1.dp, Edge), RoundedCornerShape(10.dp)), night) { sel = (sel + it).mod(pages.size) }
                 }
-                TextButton(onClick = { picker = "page" }) { Text("+ Add page", color = Ink) }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${pages.getOrNull(sel)?.name ?: ""} · ${sel + 1}/${pages.size}", color = Dim, fontSize = 12.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Segmented(SHAPES.map { it.first }, shape, small = true) { shape = it }
+                    Spacer(Modifier.width(6.dp))
+                    Segmented(listOf("☾", "☀"), if (night) 0 else 1, small = true) { night = it == 0 }
+                }
             }
-            pages.getOrNull(sel)?.takeIf { it.builtin == null }?.let { pg ->
-                Panel("On this page") {
-                    OutlinedTextField(pg.title, { v -> savePages(pages.replace(sel, pg.copy(title = v.take(24)))) }, label = { Text("Title") }, singleLine = true)
-                    pg.tiles.forEachIndexed { i, id ->
-                        val w = Widgets.get(id) ?: return@forEachIndexed
-                        ItemRow(w.label, w.read(snap).let { "${it.value} ${it.unit}".trim() },
-                            up = if (i > 0) { { savePages(pages.replace(sel, pg.copy(tiles = pg.tiles.move(i, -1)))) } } else null,
-                            down = if (i < pg.tiles.size - 1) { { savePages(pages.replace(sel, pg.copy(tiles = pg.tiles.move(i, 1)))) } } else null,
-                            remove = { savePages(pages.replace(sel, pg.copy(tiles = pg.tiles - id))) })
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Edge))
+
+        // ---- what's on it, then what you can add ----
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (tab == 0) {
+                SectionTitle("On your Car tab", "Drag ≡ to reorder. Drag past the end, or tap ✕, to remove.")
+                DragList(phone, { it }, onMove = { a, b -> savePhone(phone.move(a, b)) }, onRemove = { id -> if (phone.size > 1) savePhone(phone - id) }) { id, state, handle ->
+                    val w = Widgets.get(id) ?: return@DragList
+                    ItemCard(w.label, if (w.big) "Large section" else w.group, state, handle, remove = if (phone.size > 1) { { savePhone(phone - id) } } else null) {
+                        WidgetThumb(w, snap, trips, Modifier.width(104.dp).height(56.dp))
                     }
-                    if (pg.tiles.size < Dash.MAX_TILES) TextButton(onClick = { picker = "tiles" }) { Text("+ Add reading", color = Ink) }
-                    else Note("A page holds up to ${Dash.MAX_TILES} readings, so they stay readable on the 7 inch screen.")
+                }
+                SectionTitle("Add widgets", "Tap a card to add it to the end. Values are your car's latest.")
+                val left = Widgets.all.filter { it.id !in phone }
+                if (left.isEmpty()) Note("Everything is on your dashboard.")
+                left.sortedBy { if (it.big) 0 else 1 }.groupBy { if (it.big) "Large sections" else it.group }.forEach { (g, ws) ->
+                    GroupLabel(g)
+                    ws.chunked(if (g == "Large sections") 1 else 2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { w -> AddCard(w.label, Modifier.weight(1f).testTag("add:${w.id}"), { savePhone(phone + w.id) }) {
+                                WidgetThumb(w, snap, trips, Modifier.fillMaxWidth().height(if (w.big) 120.dp else 84.dp))
+                            } }
+                            if (row.size == 1 && g != "Large sections") Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                SectionTitle("Pages", "Swipe between these in the car. Tap one to edit it, drag ≡ to reorder.")
+                val pageKey = { p: CarPage -> p.builtin ?: "c${System.identityHashCode(p)}" }
+                DragList(pages, pageKey, onMove = { a, b -> val s = pages[sel]; savePages(pages.move(a, b)); sel = pages.indexOf(s) },
+                    onRemove = { p -> if (pages.size > 1) savePages(pages - p) }) { p, state, handle ->
+                    val i = pages.indexOf(p)
+                    ItemCard(p.name, if (p.builtin != null) "Built in" else "${p.tiles.size} of ${Dash.MAX_TILES} readings", state, handle,
+                        selected = i == sel, onClick = { sel = i }, remove = if (pages.size > 1) { { savePages(pages - p) } } else null) {
+                        CarThumb(painter, p, snap, Modifier.width(104.dp))
+                    }
+                }
+                pages.getOrNull(sel)?.takeIf { it.builtin == null }?.let { pg ->
+                    SectionTitle("Readings on this page", "Up to ${Dash.MAX_TILES}, so they stay readable on the 7 inch screen.")
+                    OutlinedTextField(pg.title, { v -> savePages(pages.replace(sel, pg.copy(title = v.take(24)))) }, label = { Text("Page title") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink, unfocusedBorderColor = Edge, focusedLabelColor = Ink))
+                    if (pg.tiles.isEmpty()) Note("No readings yet. Add some below.")
+                    DragList(pg.tiles, { it }, onMove = { a, b -> savePages(pages.replace(sel, pg.copy(tiles = pg.tiles.move(a, b)))) },
+                        onRemove = { id -> savePages(pages.replace(sel, pg.copy(tiles = pg.tiles - id))) }) { id, state, handle ->
+                        val w = Widgets.get(id) ?: return@DragList
+                        ItemCard(w.label, w.group, state, handle, remove = { savePages(pages.replace(sel, pg.copy(tiles = pg.tiles - id))) }) {
+                            CarTileThumb(painter, w, snap, Modifier.width(104.dp))
+                        }
+                    }
+                    if (pg.tiles.size < Dash.MAX_TILES) {
+                        SectionTitle("Add readings", "Tap a card to add it to this page.")
+                        Widgets.all.filter { !it.phoneOnly && it.id !in pg.tiles }.groupBy { it.group }.forEach { (g, ws) ->
+                            GroupLabel(g)
+                            ws.chunked(2).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    row.forEach { w -> AddCard(w.label, Modifier.weight(1f).testTag("add:${w.id}"), {
+                                        savePages(pages.replace(sel, pg.copy(tiles = pg.tiles + w.id))) }) {
+                                        CarTileThumb(painter, w, snap, Modifier.fillMaxWidth())
+                                    } }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+                SectionTitle("Add a page", "Your own page of readings, or a built-in page you removed.")
+                val adds = listOf(CarPage(title = "My page", tiles = listOf("outside", "cabin", "batt"))) +
+                    Dash.BUILTIN.keys.filter { k -> pages.none { it.builtin == k } }.map { CarPage(it) }
+                adds.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { p -> AddCard(if (p.builtin == null) "Your own page" else p.name, Modifier.weight(1f), {
+                            savePages(pages + p); sel = pages.size - 1 }) { CarThumb(painter, p, snap, Modifier.fillMaxWidth()) } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { preview = "car" }) { Text("Preview", color = Ink) }
-                TextButton(onClick = { savePages(Dash.CAR_DEFAULT); sel = 0 }) { Text("Reset to default", color = Dim) }
-            }
+            Spacer(Modifier.height(24.dp))
         }
-        Spacer(Modifier.height(16.dp))
     }
 
-    when (picker) {
-        "phone" -> WidgetPicker(snap, Widgets.all.filter { it.id !in phone }, { picker = null }) { savePhone(phone + it.id) }
-        "tiles" -> pages.getOrNull(sel)?.let { pg ->
-            WidgetPicker(snap, Widgets.all.filter { !it.phoneOnly && it.id !in pg.tiles }, { picker = null }) { w ->
-                val now = Dash.car(ctx)[sel]; if (now.tiles.size < Dash.MAX_TILES) savePages(pages.replace(sel, now.copy(tiles = now.tiles + w.id)))
-            }
-        }
-        "page" -> AlertDialog(
-            onDismissRequest = { picker = null },
-            title = { Text("Add a page") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PickRow("Your own page", "Up to ${Dash.MAX_TILES} readings you choose") {
-                    savePages(pages + CarPage(title = "My page", tiles = listOf("outside", "cabin", "batt"))); sel = pages.size - 1; picker = null
-                }
-                Dash.BUILTIN.filterKeys { k -> pages.none { it.builtin == k } }.forEach { (k, n) ->
-                    PickRow(n, "Built in") { savePages(pages + CarPage(k)); sel = pages.size - 1; picker = null }
-                }
-            } },
-            confirmButton = { TextButton(onClick = { picker = null }) { Text("Close", color = Dim) } },
-        )
-    }
+    if (reset) AlertDialog(
+        onDismissRequest = { reset = false },
+        title = { Text(if (tab == 0) "Reset the Car tab?" else "Reset the car screen?") },
+        text = { Text("Puts back the original layout.") },
+        confirmButton = { TextButton(onClick = { if (tab == 0) savePhone(Dash.PHONE_DEFAULT) else { savePages(Dash.CAR_DEFAULT); sel = 0 }; reset = false }) { Text("Reset", color = Ink) } },
+        dismissButton = { TextButton(onClick = { reset = false }) { Text("Cancel", color = Dim) } },
+    )
 }
 
-private fun <T> List<T>.move(i: Int, d: Int) = toMutableList().also { val x = it.removeAt(i); it.add(i + d, x) }
+private fun <T> List<T>.move(from: Int, to: Int) = toMutableList().also { it.add(to, it.removeAt(from)) }
 private fun <T> List<T>.replace(i: Int, v: T) = toMutableList().also { it[i] = v }
 
 @Composable
-private fun ItemRow(title: String, sub: String?, selected: Boolean = false, onClick: (() -> Unit)? = null, up: (() -> Unit)?, down: (() -> Unit)?, remove: (() -> Unit)?) =
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) Edge else CardC)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+private fun SectionTitle(title: String, sub: String) = Column(Modifier.padding(top = 10.dp)) {
+    Text(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+    Text(sub, color = Dim, fontSize = 12.sp, lineHeight = 16.sp)
+}
+
+@Composable
+private fun GroupLabel(g: String) =
+    Text(g.uppercase(), color = Dim, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, modifier = Modifier.padding(top = 6.dp))
+
+/** A small black/white segmented control. */
+@Composable
+private fun Segmented(options: List<String>, selected: Int, small: Boolean = false, pick: (Int) -> Unit) =
+    Row(Modifier.clip(RoundedCornerShape(50)).background(CardC).padding(3.dp)) {
+        options.forEachIndexed { i, o ->
+            Text(o, color = if (i == selected) Bg else Dim, fontSize = if (small) 11.sp else 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (i == selected) Ink else Color.Transparent)
+                    .clickable { pick(i) }.padding(horizontal = if (small) 8.dp else 12.dp, vertical = if (small) 4.dp else 6.dp))
+        }
+    }
+
+/** Drag state of one row: 0 still, 1 being dragged, 2 dragged past the end (let go to remove). */
+private typealias DragState = Int
+
+/**
+ * A column you reorder by dragging each row's handle. Rows swap as the dragged one passes half of its neighbour;
+ * dragging the last row on past the end of the list and letting go removes it.
+ */
+@Composable
+private fun <T> DragList(items: List<T>, key: (T) -> String, onMove: (Int, Int) -> Unit, onRemove: (T) -> Unit,
+                         row: @Composable (T, DragState, Modifier) -> Unit) {
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    var removing by remember { mutableStateOf(false) }
+    val heights = remember { mutableStateMapOf<String, Int>() }
+    val gap = with(LocalDensity.current) { 8.dp.toPx() }
+    val now by rememberUpdatedState(items)
+    val move by rememberUpdatedState(onMove)
+    val remove by rememberUpdatedState(onRemove)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { item ->
+            val k = key(item)
+            key(k) {
+                val dragging = k == dragKey
+                Box(Modifier.zIndex(if (dragging) 1f else 0f).onSizeChanged { heights[k] = it.height }
+                    .graphicsLayer { translationY = if (dragging) offset else 0f; if (dragging) { scaleX = 1.02f; scaleY = 1.02f } }) {
+                    row(item, if (!dragging) 0 else if (removing) 2 else 1, Modifier.testTag("drag:$k").pointerInput(k) {
+                        detectDragGestures(
+                            onDragStart = { dragKey = k; offset = 0f; removing = false },
+                            onDragEnd = { if (removing) now.firstOrNull { key(it) == k }?.let(remove); dragKey = null; offset = 0f; removing = false },
+                            onDragCancel = { dragKey = null; offset = 0f; removing = false },
+                        ) { ch, d ->
+                            ch.consume(); offset += d.y
+                            val l = now; val i = l.indexOfFirst { key(it) == k }
+                            val next = l.getOrNull(i + 1)?.let { heights[key(it)] ?: 0 }
+                            val prev = l.getOrNull(i - 1)?.let { heights[key(it)] ?: 0 }
+                            when {
+                                next != null && offset > next / 2f -> { move(i, i + 1); offset -= next + gap }
+                                prev != null && offset < -prev / 2f -> { move(i, i - 1); offset += prev + gap }
+                            }
+                            removing = next == null && offset > (heights[k] ?: 0) * 0.8f
+                        }
+                    })
+                }
+            }
+        }
+    }
+}
+
+/** A row in a "what's on it" list: handle, what it looks like, name, remove. */
+@Composable
+private fun ItemCard(title: String, sub: String, state: DragState, handle: Modifier, selected: Boolean = false,
+                     onClick: (() -> Unit)? = null, remove: (() -> Unit)?, visual: @Composable () -> Unit) =
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(when (state) { 2 -> Red.copy(alpha = .25f); 1 -> Edge; else -> CardC })
+        .border(BorderStroke(1.dp, if (selected) Ink else Color.Transparent), RoundedCornerShape(14.dp))
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(handle.size(44.dp, 64.dp), contentAlignment = Alignment.Center) { Text("≡", color = if (state != 0) Ink else Dim, fontSize = 22.sp) }
+        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Bg)) { visual() }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(title, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            sub?.let { Text(it, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(if (state == 2) "Let go to remove" else sub, color = if (state == 2) Ink else Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        listOf("↑" to up, "↓" to down, "✕" to remove).forEach { (g, a) ->
-            Box(Modifier.width(40.dp).height(40.dp).then(if (a != null) Modifier.clickable(onClick = a) else Modifier), contentAlignment = Alignment.Center) {
-                Text(g, color = if (a != null) Ink else Edge, fontSize = 16.sp)
-            }
+        if (remove != null) Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable(onClick = remove), contentAlignment = Alignment.Center) {
+            Text("✕", color = Dim, fontSize = 15.sp)
         }
     }
 
+/** A card you can add: what it looks like on top, its name and + below. */
 @Composable
-private fun PickRow(title: String, sub: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Text(title, color = Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
-    Text(sub, color = Dim, fontSize = 13.sp, maxLines = 1)
-}
-
-/** Every reading not on the dashboard yet, grouped, each with its value right now. */
-@Composable
-private fun WidgetPicker(snap: Snap, choices: List<Widget>, dismiss: () -> Unit, pick: (Widget) -> Unit) = AlertDialog(
-    onDismissRequest = dismiss,
-    title = { Text("Add a reading") },
-    text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            choices.groupBy { it.group }.forEach { (g, ws) ->
-                Text(g.uppercase(), color = Dim, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-                ws.forEach { w -> PickRow(w.label, if (w.big) "Section" else w.read(snap).let { "${it.value} ${it.unit}".trim() }) { pick(w); dismiss() } }
-            }
-            if (choices.isEmpty()) Note("Everything is on already.")
+private fun AddCard(name: String, modifier: Modifier, add: () -> Unit, visual: @Composable () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(CardC).clickable(onClick = add).padding(8.dp)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Bg)) { visual() }
+        Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = Ink, fontSize = 13.sp, maxLines = 2, lineHeight = 16.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("+", color = Ink, fontSize = 20.sp, modifier = Modifier.padding(start = 6.dp, end = 2.dp))
         }
-    },
-    confirmButton = { TextButton(onClick = dismiss) { Text("Close", color = Dim) } },
-)
-
-@Composable
-private fun PreviewBar(what: String, back: () -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    TextButton(onClick = back) { Text("‹ Designer", color = Ink, fontSize = 16.sp) }
-    Spacer(Modifier.weight(1f))
-    Chip("Preview · $what · live data", Dim, Modifier.padding(end = 8.dp))
-}
-
-/** The preview page for the car screen: big, swipeable, in each screen shape, day or night. */
-@Composable
-private fun CarPreviewPage(pages: List<CarPage>, start: Int, snap: Snap, back: () -> Unit) = Column(Modifier.fillMaxSize()) {
-    var i by remember { mutableIntStateOf(start) }
-    var shape by remember { mutableIntStateOf(0) }
-    var night by remember { mutableStateOf(true) }
-    PreviewBar("Car screen", back)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CarPreview(pages, i, snap, SHAPES[shape].second, Modifier.fillMaxWidth(if (shape == 0) 1f else if (shape == 1) 0.75f else 0.55f).clip(RoundedCornerShape(12.dp)), night) { i = (i + it).mod(pages.size) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { i = (i - 1).mod(pages.size) }) { Text("‹", color = Ink, fontSize = 22.sp) }
-            Text("${pages.getOrNull(i)?.name ?: ""}  ·  ${i + 1} of ${pages.size}", color = Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { i = (i + 1).mod(pages.size) }) { Text("›", color = Ink, fontSize = 22.sp) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SHAPES.forEachIndexed { k, (n, _) -> Chip(n, if (shape == k) Ink else Dim, Modifier.clickable { shape = k }) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Night", if (night) Ink else Dim, Modifier.clickable { night = true })
-            Chip("Day", if (!night) Ink else Dim, Modifier.clickable { night = false })
-        }
-        Note("Drawn by the same code as the car screen, with your car's latest readings. The car follows its own night mode.")
     }
+
+/**
+ * Lays [content] out as if it were [contentWidth] wide and shrinks it to fit. [fit] = scale down to show all of it
+ * (it may be any height); otherwise fill the box's width and clip, for content that scrolls (it gets a fixed height).
+ */
+@Composable
+fun Scaled(contentWidth: Dp, modifier: Modifier, fit: Boolean = true, content: @Composable () -> Unit) = Layout(content, modifier.clipToBounds()) { ms, c ->
+    val cw = contentWidth.roundToPx()
+    val s0 = c.maxWidth / cw.toFloat()
+    val p = ms.first().measure(if (fit) Constraints(minWidth = cw, maxWidth = cw) else Constraints.fixed(cw, (c.maxHeight / s0).roundToInt()))
+    val s = if (fit) minOf(s0, c.maxHeight / p.height.coerceAtLeast(1).toFloat()) else s0
+    layout(c.maxWidth, c.maxHeight) {
+        val x = if (fit) ((c.maxWidth - p.width * s) / 2).roundToInt() else 0
+        val y = if (fit) ((c.maxHeight - p.height * s) / 2).roundToInt() else 0
+        p.placeWithLayer(x, y) { scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0f, 0f) }
+    }
+}
+
+/** What a phone widget looks like, with your car's values: the tile, or the whole section shrunk down. */
+@Composable
+private fun WidgetThumb(w: Widget, snap: Snap, trips: List<TripSummary>, modifier: Modifier) =
+    if (w.big) Scaled(412.dp, modifier.padding(4.dp)) { Column(Modifier.background(Bg)) { DashRow(listOf(w.id), snap, trips, still = true) } }
+    else Scaled(176.dp, modifier.padding(4.dp)) { DashTile(w, w.read(snap)) }
+
+/** A car screen page, drawn still by the car's own painter. */
+@Composable
+private fun CarThumb(painter: CarPainter, page: CarPage, snap: Snap, modifier: Modifier) = Canvas(modifier.aspectRatio(1280f / 620f)) {
+    val r = android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt())
+    painter.dark = true
+    drawIntoCanvas { painter.paint(it.nativeCanvas, r, false, page, 99f, 99f, 0f, false, CarFrame.of(snap, 0.67)) }
+}
+
+/** One reading as it looks on the car screen. */
+@Composable
+private fun CarTileThumb(painter: CarPainter, w: Widget, snap: Snap, modifier: Modifier) = Canvas(modifier.aspectRatio(1.7f)) {
+    val r = android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt())
+    painter.dark = true
+    drawIntoCanvas { painter.paint(it.nativeCanvas, r, false, CarPage(title = " ", tiles = listOf(w.id)), 99f, 99f, 0f, false, CarFrame.of(snap, 0.67)) }
 }
 
 /**
@@ -247,10 +365,7 @@ private fun CarPreviewPage(pages: List<CarPage>, start: Int, snap: Snap, back: (
  * Animates in for a few seconds after each change, then stays still. Swipe sideways to move ([onSwipe] ±1).
  */
 @Composable
-fun CarPreview(pages: List<CarPage>, index: Int, snap: Snap, aspect: Float, modifier: Modifier, night: Boolean, onSwipe: (Int) -> Unit) {
-    val ctx = LocalContext.current
-    val painter = remember { CarPainter(ctx.assets) }
-    val auxKw = 0.67
+fun CarPreview(painter: CarPainter, pages: List<CarPage>, index: Int, snap: Snap, aspect: Float, modifier: Modifier, night: Boolean, onSwipe: (Int) -> Unit) {
     var t by remember { mutableFloatStateOf(0f) }
     val page = pages.getOrNull(index.coerceIn(0, pages.size - 1)) ?: return
     LaunchedEffect(index, page, aspect, night) {
@@ -258,16 +373,15 @@ fun CarPreview(pages: List<CarPage>, index: Int, snap: Snap, aspect: Float, modi
         do { withFrameMillis { t = (it - t0) / 1000f } } while (t < 3.5f) // then still, like the car once a page has settled
     }
     var dx by remember { mutableFloatStateOf(0f) }
-    Canvas(modifier.aspectRatio(aspect).background(if (night) Bg else androidx.compose.ui.graphics.Color.White).pointerInput(pages.size) {
+    Canvas(modifier.aspectRatio(aspect).background(if (night) Bg else Color.White).pointerInput(pages.size) {
         detectHorizontalDragGestures(onDragEnd = { if (abs(dx) > size.width * 0.12f) onSwipe(if (dx < 0) 1 else -1); dx = 0f }) { _, d -> dx += d }
     }) {
         painter.dark = night
         val r = android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt())
         val compact = r.width() < r.height() * COMPACT_ASPECT
         val area = if (compact) r else fitPage(r)
-        val f = CarFrame.of(snap, auxKw)
         drawIntoCanvas { c ->
-            painter.paint(c.nativeCanvas, area, compact, page, t, t, if (night) 1f else 0f, night, f)
+            painter.paint(c.nativeCanvas, area, compact, page, t, t, if (night) 1f else 0f, night, CarFrame.of(snap, 0.67))
             if (pages.size > 1) pageDots(c.nativeCanvas, area, index.toFloat(), pages.size, night)
         }
     }
