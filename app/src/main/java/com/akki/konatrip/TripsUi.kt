@@ -84,7 +84,7 @@ fun TripsScreen(live: LiveState, open: (TripSummary) -> Unit) {
     val trips = remember(live.recording) { TripStore.list(ctx) }
     val usual = remember(trips) { allPer100(trips) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Header("Trips", if (trips.isEmpty()) "Every drive is recorded here automatically" else "${trips.size} ${if (trips.size == 1) "drive" else "drives"} · ${f(trips.sumOf { it.km }, 0)} km in total") }
+        item { Header("Trips", if (trips.isEmpty()) "Every drive is recorded here automatically" else "${trips.size} ${if (trips.size == 1) "drive" else "drives"} · ${Units.df(trips.sumOf { it.km }, 0)} in total") }
         if (trips.isEmpty()) item {
             Panel { Note("No trips yet. Tap Start on the Car tab, then go for a drive. Each trip appears here with its route, energy and battery data.") }
         } else { item { WeekCard(trips, usual) }; item { AllTime(trips) }; item { SpeedEfficiency(trips, remember { CarStore.load(ctx).soh }) } }
@@ -110,9 +110,9 @@ private fun WeekCard(trips: List<TripSummary>, usual: Double) = Panel("Last 7 da
     val week = days.flatten()
     val weekAvg = allPer100(week)
     Row {
-        Stat("Distance", f(week.sumOf { it.km }, 0), "km", Modifier.weight(1f), big = true)
+        Stat("Distance", f(Units.d(week.sumOf { it.km }), 0), Units.dU, Modifier.weight(1f), big = true)
         Stat("Energy", f(week.sumOf { it.kwh }, 1), "kWh", Modifier.weight(1f), big = true)
-        Stat("kWh/100km", f(weekAvg), "", Modifier.weight(1f), big = true)
+        Stat(Units.eU, Units.ef(weekAvg), "", Modifier.weight(1f), big = true)
     }
     val km = days.map { d -> d.sumOf { it.km } }
     val grow = remember { Animatable(0f) }
@@ -134,13 +134,13 @@ private fun WeekCard(trips: List<TripSummary>, usual: Double) = Panel("Last 7 da
 private fun AllTime(trips: List<TripSummary>) = Panel("All time") {
     val km = trips.sumOf { it.km }; val avg = allPer100(trips); val regen = trips.sumOf { it.regenKwh }
     Row {
-        Stat("Distance", f(km, 0), "km", Modifier.weight(1f))
+        Stat("Distance", f(Units.d(km), 0), Units.dU, Modifier.weight(1f))
         Stat("Energy", f(trips.sumOf { it.kwh }), "kWh", Modifier.weight(1f))
-        Stat("Average", f(avg), "kWh/100", Modifier.weight(1f))
+        Stat("Average", Units.ef(avg), Units.eShort, Modifier.weight(1f))
     }
     Row {
         Stat("Regen", f(regen), "kWh", Modifier.weight(1f))
-        Stat("Regen as range", if (avg.isNaN()) "–" else f(regen / avg * 100, 0), "km", Modifier.weight(1f))
+        Stat("Regen as range", if (avg.isNaN()) "–" else f(Units.d(regen / avg * 100), 0), Units.dU, Modifier.weight(1f))
         Stat("Avg score", "${trips.map { it.score }.average().roundToInt()}", "", Modifier.weight(1f))
     }
     Note("Since ${dateFmt(trips.last().start)}. Regen as range is how far the recovered energy takes you at your average.")
@@ -165,12 +165,12 @@ private fun TripCard(t: TripSummary, usual: Double, onClick: () -> Unit) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(places?.let { (a, b) -> if (a == b) "Around $a" else "$a → $b" } ?: partOfDay(t.start),
                 color = Ink, fontWeight = FontWeight.Medium, fontSize = 16.sp, maxLines = 1)
-            Text("${hm(t.start)} · ${f(t.km)} km · ${durFmt(t.minutes)}", color = Dim, fontSize = 13.sp)
+            Text("${hm(t.start)} · ${Units.df(t.km)} · ${durFmt(t.minutes)}", color = Dim, fontSize = 13.sp)
             vsUsual(t.per100, usual)?.let { (txt, _) -> Text(txt, color = Dim, fontSize = 13.sp) }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(f(t.per100), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Light)
-            Text("kWh/100km", color = Dim, fontSize = 11.sp)
+            Text(Units.eU, color = Dim, fontSize = 11.sp)
             Text("score ${t.score}", color = Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }

@@ -68,6 +68,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Last known car state, so the app still shows the car when it's parked and the dongle is asleep. */
 object CarStore {
@@ -117,23 +123,23 @@ fun agoFmt(t: Long): String {
 fun sohVerdict(soh: Double?) = when { soh == null -> "–"; soh >= 95 -> "Excellent"; soh >= 88 -> "Good"; soh >= 80 -> "Fair"; else -> "Worn" }
 
 /**
- * The car at a glance: the silver Kona with its tyre pressures, charge, battery health and odometer.
- * Everything animates once when the page opens, then stays still. Trips live on the Trips tab.
+ * The car at a glance, laid out as your phone dashboard ([Dash.phone]): by default the silver Kona with its tyre
+ * pressures, charge, battery health and odometer, as it always was. Big items are whole sections; readings sit
+ * two to a row. Everything animates once when the page opens, then stays still. Trips live on the Trips tab.
  */
 @Composable
-fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, goTab: (Int) -> Unit) = Column(
+fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, dash: List<String>? = null, onCustomise: (() -> Unit)? = null, goTab: (Int) -> Unit) = Column(
     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF161616), Bg), endY = 1400f)).verticalScroll(rememberScrollState()),
 ) {
     val ctx = LocalContext.current
+    val items = dash ?: remember { Dash.phone(ctx) }
     val trips = remember(s.recording) { TripStore.list(ctx) }
-    val per100 = recentPer100(listOfNotNull(s.trip) + trips)
-    val soc = car.socDisplay ?: car.socBms
-    val range = soc?.let { kwhLeft(it, car.soh) / per100 * 100 } // same as the car screen
+    val tally by produceState<RangeArt.Tally?>(null, s.recording, savedAt) { value = withContext(Dispatchers.IO) { sinceCharge(ctx, car)?.first } }
+    val snap = Snap(car, s, trips, tally)
     val charging = s.charge != null
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it[Manifest.permission.ACCESS_FINE_LOCATION] == true && it[Manifest.permission.BLUETOOTH_CONNECT] == true) TripService.start(ctx)
     }
-    val rangeAnim by animateIntAsState(range?.roundToInt() ?: 0, tween(1200), label = "range")
     val connect = {
         when {
             s.running -> TripService.stop(ctx)
@@ -146,7 +152,7 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, goTab: (Int) -> Unit) 
         Column(Modifier.weight(1f)) {
             Text("Kona", fontSize = 34.sp, fontWeight = FontWeight.Medium, color = Ink, letterSpacing = (-0.5).sp)
             Text(when {
-                s.recording -> "Recording trip" + (s.trip?.let { " · ${f(it.km)} km" } ?: "")
+                s.recording -> "Recording trip" + (s.trip?.let { " · ${Units.df(it.km)}" } ?: "")
                 charging -> "Charging"
                 !s.running && ChargeLog.last(ctx)?.let { it.live && it.end >= savedAt - 60_000 } == true -> "Was charging · ${agoFmt(savedAt)}"
                 s.running && s.car.socBms != null -> "Connected"
@@ -158,52 +164,87 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, goTab: (Int) -> Unit) 
         BtChip(s.running, s.car.socBms != null, connect)
     }
 
-    CarTurntable(car.tyres, Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
-
-    // Charge: a light strip filled to the battery level, range and % beside it
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(if (range == null) "––" else "$rangeAnim", fontSize = 56.sp, fontWeight = FontWeight.Light, color = Ink, letterSpacing = (-1).sp)
-            Text(" km", fontSize = 18.sp, color = Dim, modifier = Modifier.padding(bottom = 11.dp))
-            Spacer(Modifier.weight(1f))
-            Text(soc?.let { "${it.roundToInt()}%" } ?: "––%", fontSize = 22.sp, color = Ink, fontWeight = FontWeight.Light, modifier = Modifier.padding(bottom = 10.dp))
-        }
-        LightStrip(soc, charging)
-        val since = CarStore.lastCharge(ctx)?.takeIf { !charging }?.let { (t, top) ->
-            val after = trips.filter { it.start >= t } + listOfNotNull(s.trip?.takeIf { s.recording })
-            if (after.sumOf { it.km } < 0.5) return@let null // nothing driven yet: the plain range line says more
-            "Since last charge  ${f(after.sumOf { it.km }, 0)} km · ${f(after.sumOf { it.kwh }, 1)} kWh · ${soc?.let { (top - it).coerceAtLeast(0.0).roundToInt() } ?: "–"}% used"
-        }
-        Text(if (soc == null) "Connect once to read the battery level" else since ?: "At your recent ${f(per100)} kWh/100",
-            color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+    // Big items full width; readings two to a row, in the order chosen
+    val rows = remember(items) {
+        buildList<List<String>> { var pair = mutableListOf<String>()
+            items.forEach { id -> if (Widgets.get(id)?.big == true) { if (pair.isNotEmpty()) add(pair); pair = mutableListOf(); add(listOf(id)) }
+                else { pair += id; if (pair.size == 2) { add(pair); pair = mutableListOf() } } }
+            if (pair.isNotEmpty()) add(pair) }
     }
-
-    // Battery health: ring and the 90 cells, tap for the Health tab
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).clickable { goTab(3) }) {
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Ring(car.soh, if ((car.soh ?: 100.0) >= 88) Accent else Amber, Modifier.size(104.dp), small = true)
-                Column(Modifier.padding(start = 18.dp).weight(1f)) {
-                    Text("Battery ${sohVerdict(car.soh).lowercase()}", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Note(car.soh?.let { "Holds ≈ ${f(it / 100 * CAPACITY_KWH)} of ${f(CAPACITY_KWH)} kWh" } ?: "Health appears after connecting")
-                    if (car.cells.count { it != null } >= 10) { Spacer(Modifier.height(10.dp)); CellMap(car.cells, ripple = true) }
-                }
+    rows.forEach { row ->
+        when (val id = row.singleOrNull()?.takeIf { Widgets.get(it)?.big == true }) {
+            "car" -> CarTurntable(car.tyres, Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
+            "s.charge" -> ChargeSection(snap, trips, charging)
+            "s.health" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).clickable { goTab(3) }) { HealthSection(car) }
+            "s.odo" -> OdoSection(car)
+            else -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { w -> Widgets.get(w)?.let { DashTile(it, it.read(snap), Modifier.weight(1f)) } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
-
-    // Odometer, rolling into place, with cycles and 12 V underneath
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Note("Odometer")
-        Row(verticalAlignment = Alignment.Bottom) {
-            RollingNumber(car.odoKm?.let { "%,d".format(it) } ?: "––", 40.sp)
-            Text(" km", fontSize = 16.sp, color = Dim, modifier = Modifier.padding(bottom = 8.dp))
-        }
-        val cycles = car.cedKwh?.let { "${(it / CAPACITY_KWH).roundToInt()} battery cycles" }
-        val aux = car.auxV?.let { "12 V battery ${f(it)} V" }
-        Text(listOfNotNull(cycles, aux).joinToString("  ·  "), color = if ((car.auxV ?: 13.0) < 12.2) Amber else Dim, fontSize = 13.sp)
-    }
+    onCustomise?.let { TextButton(onClick = it, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)) { Text("Customise dashboards", color = Dim) } }
     Spacer(Modifier.height(24.dp))
+}
+
+/** Charge: a light strip filled to the battery level, range and % beside it. */
+@Composable
+private fun ChargeSection(snap: Snap, trips: List<TripSummary>, charging: Boolean) = Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+    val ctx = LocalContext.current
+    val soc = snap.soc; val range = snap.rangeKm; val s = snap.live
+    val rangeAnim by animateIntAsState(range?.let { Units.d(it) }?.roundToInt() ?: 0, tween(1200), label = "range")
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(if (range == null) "––" else "$rangeAnim", fontSize = 56.sp, fontWeight = FontWeight.Light, color = Ink, letterSpacing = (-1).sp)
+        Text(" ${Units.dU}", fontSize = 18.sp, color = Dim, modifier = Modifier.padding(bottom = 11.dp))
+        Spacer(Modifier.weight(1f))
+        Text(soc?.let { "${it.roundToInt()}%" } ?: "––%", fontSize = 22.sp, color = Ink, fontWeight = FontWeight.Light, modifier = Modifier.padding(bottom = 10.dp))
+    }
+    LightStrip(soc, charging)
+    val since = CarStore.lastCharge(ctx)?.takeIf { !charging }?.let { (t, top) ->
+        val after = trips.filter { it.start >= t } + listOfNotNull(s.trip?.takeIf { s.recording })
+        if (after.sumOf { it.km } < 0.5) return@let null // nothing driven yet: the plain range line says more
+        "Since last charge  ${Units.df(after.sumOf { it.km }, 0)} · ${f(after.sumOf { it.kwh }, 1)} kWh · ${soc?.let { (top - it).coerceAtLeast(0.0).roundToInt() } ?: "–"}% used"
+    }
+    Text(if (soc == null) "Connect once to read the battery level" else since ?: "At your recent ${Units.ef(snap.per100)} ${Units.eU}",
+        color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+}
+
+/** Battery health: ring and the 90 cells. */
+@Composable
+private fun HealthSection(car: CarData) = Panel {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Ring(car.soh, if ((car.soh ?: 100.0) >= 88) Accent else Amber, Modifier.size(104.dp), small = true)
+        Column(Modifier.padding(start = 18.dp).weight(1f)) {
+            Text("Battery ${sohVerdict(car.soh).lowercase()}", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Note(car.soh?.let { "Holds ≈ ${f(it / 100 * CAPACITY_KWH)} of ${f(CAPACITY_KWH)} kWh" } ?: "Health appears after connecting")
+            if (car.cells.count { it != null } >= 10) { Spacer(Modifier.height(10.dp)); CellMap(car.cells, ripple = true) }
+        }
+    }
+}
+
+/** Odometer, rolling into place, with cycles and 12 V underneath. */
+@Composable
+private fun OdoSection(car: CarData) = Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) {
+    Note("Odometer")
+    Row(verticalAlignment = Alignment.Bottom) {
+        RollingNumber(car.odoKm?.let { "%,d".format(Units.d(it.toDouble()).roundToInt()) } ?: "––", 40.sp)
+        Text(" ${Units.dU}", fontSize = 16.sp, color = Dim, modifier = Modifier.padding(bottom = 8.dp))
+    }
+    val cycles = car.cedKwh?.let { "${(it / CAPACITY_KWH).roundToInt()} battery cycles" }
+    val aux = car.auxV?.let { "12 V battery ${f(it)} V" }
+    Text(listOfNotNull(cycles, aux).joinToString("  ·  "), color = if ((car.auxV ?: 13.0) < 12.2) Amber else Dim, fontSize = 13.sp)
+}
+
+/** One reading as a phone tile: label, value with unit, and a line under it. */
+@Composable
+fun DashTile(w: Widget, r: Reading, modifier: Modifier = Modifier) = Column(modifier.clip(RoundedCornerShape(16.dp)).background(CardC).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Text(w.label, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(r.value, color = if (r.warn) Amber else Ink, fontSize = if (r.value.length > 9) 20.sp else if (r.value.length > 6) 24.sp else 30.sp,
+            fontWeight = FontWeight.Light, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+        if (r.unit.isNotEmpty()) Text(" ${r.unit}", color = Dim, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(bottom = 5.dp))
+    }
+    Text(r.sub ?: " ", color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Battery level as a thin line of light; a slow shimmer runs along it while charging. */
@@ -332,8 +373,8 @@ fun CarTurntable(tyres: List<Pair<Double, Int>>?, modifier: Modifier) {
                 }
                 val a = ((tags - .6f) / .4f).coerceIn(0f, 1f)
                 if (a > 0f) {
-                    val big = tm.measure("${psi.roundToInt()}", androidx.compose.ui.text.TextStyle(color = col.copy(alpha = a), fontSize = 20.sp, fontWeight = FontWeight.Light))
-                    val unit = tm.measure(" psi", androidx.compose.ui.text.TextStyle(color = Dim.copy(alpha = a), fontSize = 11.sp))
+                    val big = tm.measure(Units.pf(psi), androidx.compose.ui.text.TextStyle(color = col.copy(alpha = a), fontSize = 20.sp, fontWeight = FontWeight.Light))
+                    val unit = tm.measure(" ${Units.pU}", androidx.compose.ui.text.TextStyle(color = Dim.copy(alpha = a), fontSize = 11.sp))
                     val name = tm.measure(TAG_NAMES[t], androidx.compose.ui.text.TextStyle(color = Dim.copy(alpha = a), fontSize = 9.sp, letterSpacing = 1.sp))
                     val w = big.size.width + unit.size.width
                     val x = (tag.x - w / 2).coerceIn(0f, size.width - w)

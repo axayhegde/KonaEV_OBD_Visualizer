@@ -2,6 +2,7 @@ package com.akki.konatrip
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParseTest {
@@ -30,5 +31,16 @@ class ParseTest {
         assertEquals(1.0, t.km, 0.01)
         assertEquals(10.0 * 100 / 3600, t.kwh, 1e-6)
         assertEquals(TripSummary.parse(t.line()), t)
+    }
+
+    @Test
+    fun oldLogsLoadAndNewColumnsRoundTrip() {
+        val old = "t,lat,lon,kmh,outC\n5,12.9,77.6,40,28"
+        val l = old.lines(); val a = Sample.parse(l[1], l[0].split(','))
+        assertEquals(28.0, a.outC, 1e-9)
+        assertTrue(a.tp.all { it.isNaN() } && a.soh.isNaN())
+        val s = Sample(7L, outC = 30.0, inC = 24.0, tp = listOf(36.0, 36.2, 34.8, 35.0), tt = listOf(30.0, 31.0, 29.0, 29.0), soh = 96.4)
+        val b = Sample.parse(s.csv(), Sample.HEADER.split(','))
+        assertEquals(s.tp, b.tp); assertEquals(s.tt, b.tt); assertEquals(96.4, b.soh, 1e-9); assertEquals(24.0, b.inC, 1e-9)
     }
 }

@@ -135,3 +135,36 @@ class FourPagesTest {
         }
     }
 }
+
+/** Your own page of readings on the car screen: wide, and the two split screen cards; day and night. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class TilesArtTest {
+    @Test fun frames() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val out = File("build/outputs/tiles").apply { mkdirs() }
+        val car = CarData(socDisplay = 72.0, soh = 96.4, battMinC = 25, battMaxC = 27, outdoorC = 31.0, indoorC = 24.0, inletC = 26,
+            tyres = listOf(37.0 to 26, 35.0 to 26, 36.0 to 25, 29.0 to 25), odoKm = 61234, auxV = 12.6)
+        val tally = RangeArt.Tally("SINCE FULL CHARGE  ·  6 TRIPS", 96.2, 28.0, 12.6, 13.1, 2.9, 0.0, at = System.currentTimeMillis() - 30 * 3_600_000L)
+        val f = CarFrame.of(Snap(car, LiveState(), emptyList(), tally), 0.67)
+        val p = CarPainter(ctx.assets)
+        val pages = listOf(
+            CarPage(title = "Temperatures", tiles = listOf("outside", "cabin", "batt", "coolant", "tyretemps", "full.time")),
+            CarPage(title = "At a glance", tiles = listOf("car", "soc", "range", "outside")),
+            CarPage(title = "Tyres", tiles = listOf("tyre0", "tyre1", "tyre2", "tyre3")),
+        )
+        for (dark in listOf(true, false)) {
+            p.dark = dark
+            val name = if (dark) "night" else "day"
+            pages.forEachIndexed { i, pg ->
+                for ((tag, w, h) in listOf(Triple("full", 1280, 620), Triple("two-thirds", 570, 455), Triple("one-third", 360, 455))) {
+                    val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+                    val r = Rect(0, 0, w, h); val compact = w < h * COMPACT_ASPECT
+                    p.paint(c, if (compact) r else fitPage(r), compact, pg, 6f, 99f, 0f, dark, f)
+                    File(out, "$name-$tag-${i + 1}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+        }
+    }
+}

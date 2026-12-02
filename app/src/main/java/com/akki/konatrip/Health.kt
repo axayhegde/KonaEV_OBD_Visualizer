@@ -113,7 +113,7 @@ fun HealthScreen(s: LiveState, car: CarData, savedAt: Long) = Screen {
     // CED − CEC is just the charge level change. They count from when the pack was new, which may not match the odometer.
     Panel("Lifetime") {
         val out = car.cedKwh
-        Stat("Odometer", car.odoKm?.let { "%,d".format(it) } ?: "–", "km", big = true)
+        Stat("Odometer", car.odoKm?.let { "%,d".format(Units.d(it.toDouble()).roundToInt()) } ?: "–", Units.dU, big = true)
         Row {
             Stat("Battery cycles", out?.let { "%,d".format((it / CAPACITY_KWH).roundToInt()) } ?: "–", "full", Modifier.weight(1f))
             Stat("Time switched on", car.opHours?.let { "%,d".format(it.roundToInt()) } ?: "–", "h", Modifier.weight(1f))
@@ -136,7 +136,7 @@ private fun checks(c: CarData): List<Check> {
         Check("Cell balance", spread?.let { "${it.roundToInt()} mV between highest and lowest cell" } ?: "–",
             when { spread == null -> "–"; spread < 20 -> "Excellent"; spread < 40 -> "Good"; spread < 80 -> "Fair"; else -> "Check" },
             when { spread == null -> Dim; spread < 40 -> Accent; spread < 80 -> Amber; else -> Red }),
-        Check("Battery temperature", c.battMinC?.let { "${it}–${c.battMaxC} °C" } ?: "–",
+        Check("Battery temperature", battRange(c.battMinC, c.battMaxC),
             when { c.battMaxC == null -> "–"; c.battMaxC > 40 -> "Warm"; (c.battMinC ?: 20) < 10 -> "Cold"; else -> "Optimal" },
             when { c.battMaxC == null -> Dim; c.battMaxC > 40 || (c.battMinC ?: 20) < 10 -> Amber; else -> Accent }),
         Check("12 V battery", aux?.let { "${f(it)} V" } ?: "–",
@@ -182,8 +182,8 @@ fun CellMap(cells: List<Double?>, ripple: Boolean = false) {
 
 @Composable
 private fun Tyre(t: Pair<Double, Int>) = Column {
-    Text("${t.first.roundToInt()} psi", color = if (t.first >= 32) Ink else Amber, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-    Note("${t.second} °C")
+    Text("${Units.pf(t.first)} ${Units.pU}", color = if (t.first >= 32) Ink else Amber, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+    Note(Units.deg(t.second.toDouble()))
 }
 
 /** Simple top-down car outline with four tyres. */
@@ -206,22 +206,22 @@ private fun CarTop(modifier: Modifier) = Canvas(modifier) {
 @Composable
 private fun InsideOutside(car: CarData) {
     val lo = car.battMinC; val hi = car.battMaxC
-    val batt = when { lo == null || hi == null -> "–"; lo == hi -> "$lo°"; else -> "$lo–$hi°" }
+    val batt = battRange(lo, hi)
     val battBad = (hi ?: 20) > 40 || (lo ?: 20) < 10
     val d = car.indoorC?.let { i -> car.outdoorC?.let { i - it } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TempTile("Inside", car.indoorC?.let { "${it.roundToInt()}°" } ?: "–",
-                d?.let { if (it <= -2) "${(-it).roundToInt()}° cooler than out" else if (it >= 2) "${it.roundToInt()}° warmer than out" else "Same as outside" }, Ink, Modifier.weight(1f))
-            TempTile("Outside", car.outdoorC?.let { "${it.roundToInt()}°" } ?: "–", null, Ink, Modifier.weight(1f))
+            TempTile("Inside", Units.deg(car.indoorC),
+                d?.let { if (it <= -2) "${Units.dt(-it).roundToInt()}° cooler than out" else if (it >= 2) "${Units.dt(it).roundToInt()}° warmer than out" else "Same as outside" }, Ink, Modifier.weight(1f))
+            TempTile("Outside", Units.deg(car.outdoorC), null, Ink, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TempTile("Battery", batt, when { lo == null || hi == null -> null; battBad && (hi ?: 0) > 40 -> "Warm"; battBad -> "Cold"; else -> "Ideal" },
                 if (battBad) Amber else Ink, Modifier.weight(1f))
-            TempTile("Coolant", car.inletC?.let { "$it°" } ?: "–", null, Ink, Modifier.weight(1f))
+            TempTile("Coolant", Units.deg(car.inletC?.toDouble()), null, Ink, Modifier.weight(1f))
         }
     }
-    if (car.moduleTemps.distinct().size > 1) Note("Modules  " + car.moduleTemps.joinToString("  ·  ") { "$it °C" })
+    if (car.moduleTemps.distinct().size > 1) Note("Modules  " + car.moduleTemps.joinToString("  ·  ") { Units.deg(it.toDouble()) })
 }
 
 @Composable
