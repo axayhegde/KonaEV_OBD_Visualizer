@@ -115,7 +115,7 @@ private fun LastCharge(s: ChargeSession, per100: Double) = Panel {
     SocBar(s.socFrom, s.socTo, s.tint)
     Row(Modifier.padding(top = 8.dp)) {
         Stat("Energy", f(s.kwh, 1), "kWh", Modifier.weight(1f))
-        Stat("Range added", s.rangeKm(per100).takeIf { !it.isNaN() }?.let { "${it.roundToInt()}" } ?: "–", "km", Modifier.weight(1f))
+        Stat("Range added", s.rangeKm(per100).takeIf { !it.isNaN() }?.let { "${Units.d(it).roundToInt()}" } ?: "–", Units.dU, Modifier.weight(1f))
         Stat(if (s.dc) "Peak" else "Speed", s.peakKw?.let { f(it, 1) } ?: "–", "kW", Modifier.weight(1f))
     }
     s.price?.let { p -> Note("Paid ₹${p.roundToInt()}" + if (s.kwh > 0) " · ₹${f(p / s.kwh, 1)} per kWh" else "") }
@@ -147,7 +147,7 @@ private fun ChargeRow(s: ChargeSession, per100: Double) = Row(
         Spacer(Modifier.height(6.dp)); SocBar(s.socFrom, s.socTo, s.tint)
     }
     Spacer(Modifier.width(14.dp))
-    Text(s.price?.let { "₹${it.roundToInt()}" } ?: s.rangeKm(per100).takeIf { !it.isNaN() }?.let { "+${it.roundToInt()} km" } ?: "", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Light)
+    Text(s.price?.let { "₹${it.roundToInt()}" } ?: s.rangeKm(per100).takeIf { !it.isNaN() }?.let { "+${Units.d(it).roundToInt()} ${Units.dU}" } ?: "", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Light)
 }
 
 /** Plug outline for AC, a bolt for DC. */
@@ -369,9 +369,9 @@ internal fun ChargeDetail(s: ChargeSession, per100: Double, liveNow: Boolean, ba
         }
         Panel {
             Row {
-                Stat("Range added", s.rangeKm(per100).takeIf { !it.isNaN() }?.let { "${it.roundToInt()}" } ?: "–", "km", Modifier.weight(1f))
+                Stat("Range added", s.rangeKm(per100).takeIf { !it.isNaN() }?.let { "${Units.d(it).roundToInt()}" } ?: "–", Units.dU, Modifier.weight(1f))
                 Stat("Average", if (s.live) f(avgKw, 1) else "–", "kW", Modifier.weight(1f))
-                Stat("Battery temp", when { tMin == null || tMax == null -> "–"; tMin == tMax -> "${tMax.roundToInt()}"; else -> "${tMin.roundToInt()}–${tMax.roundToInt()}" }, "°C", Modifier.weight(1f))
+                Stat("Battery temp", when { tMin == null || tMax == null -> "–"; tMin == tMax -> "${Units.t(tMax).roundToInt()}"; else -> "${Units.t(tMin).roundToInt()}–${Units.t(tMax).roundToInt()}" }, Units.tU, Modifier.weight(1f))
             }
             s.price?.let { p -> Row(Modifier.padding(top = 8.dp)) {
                 Stat("Cost", "₹${rupees(p)}", "", Modifier.weight(1f))

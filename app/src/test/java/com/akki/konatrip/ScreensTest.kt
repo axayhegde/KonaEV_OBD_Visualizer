@@ -29,10 +29,11 @@ class ScreensTest {
         val kmh = 45 + 25 * sin(i / 90.0)
         val kw = 4 + 10 * sin(i / 40.0)
         Sample(i * 1000L, 12.97 + i * 0.00008, 77.59 + 0.004 * sin(i / 200.0), 900 + 20 * sin(i / 300.0), kmh,
-            80 - i * 0.006, kw, 28.0 + i * 0.002, Double.NaN, Double.NaN, 31.0,
+            80 - i * 0.006, kw, 28.0 + i * 0.002, Double.NaN, Double.NaN, 31.0 + i * 0.0015,
             volt = 345 - kw * 0.8, amp = kw * 1000 / 345, battMinC = 26.0 + i * 0.002, cellMin = 3.80 - kw * 0.003,
             cellMax = 3.81 - kw * 0.002, inletC = 25.0, auxV = 14.1, socBms = 77 - i * 0.006, maxRegenKw = 68.0,
-            maxPowerKw = 99.0, inC = 23.0, odo = 61234.0 + i * 0.012)
+            maxPowerKw = 99.0, inC = 30.0 - 7 * minOf(1.0, i / 400.0), odo = 61234.0 + i * 0.012,
+            tp = listOf(36.0, 36.2, 34.8, 35.0).map { it + i * 0.0006 }, tt = listOf(30.0, 31.0, 29.0, 29.0).map { it + i * 0.002 }, soh = 96.4)
     }
 
     private fun shot(name: String, ui: @Composable () -> Unit) = captureRoboImage("build/outputs/roborazzi/$name.png") {
@@ -142,4 +143,53 @@ class ScreensTest {
     fun tripsSpeed() { maintenanceData(); shot("trips_speed") { TripsScreen(LiveState()) {} } }
 
     @Test fun app() { maintenanceData(); shot("app") { App() } }
+
+    private fun withTrip(): android.content.Context {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        CarStore.save(ctx, car.copy(socDisplay = 40.0)); CarStore.save(ctx, car.copy(socDisplay = 90.0))
+        val id = System.currentTimeMillis() - 3_600_000
+        TripWriter(ctx, id).apply { samples.take(900).forEach { add(it.copy(t = id + it.t)) }; finish() }
+        CarStore.save(ctx, car)
+        return ctx
+    }
+    private val myPhone = listOf("car", "outside", "cabin", "batt", "tyretemps", "full.time", "full.km", "soc", "range", "model", "s.health")
+    private val myCar = listOf(CarPage("p.car"), CarPage(title = "Temperatures", tiles = listOf("outside", "cabin", "batt", "coolant", "tyretemps", "full.time")), CarPage("p.trip"))
+
+    /** A dashboard built in the designer: the car on top, then readings two to a row, then battery health. */
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1700dp-xxhdpi")
+    fun homeCustom() { val ctx = withTrip(); Dash.setPhone(ctx, myPhone)
+        shot("home_custom") { HomeScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, onCustomise = {}) {} } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1500dp-xxhdpi")
+    fun designerPhone() { val ctx = withTrip(); Dash.setPhone(ctx, myPhone)
+        shot("designer_phone") { DesignerScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, {}) } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1500dp-xxhdpi")
+    fun designerCar() { val ctx = withTrip(); Dash.setCar(ctx, myCar)
+        shot("designer_car") { DesignerScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, {}, startTab = 1) } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+    fun carPreviewPage() { val ctx = withTrip(); Dash.setCar(ctx, myCar)
+        shot("designer_car_preview") { DesignerScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, {}, startTab = 1, startPreview = "car") } }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h1800dp-xxhdpi")
+    fun setupUnits() = shot("setup_units") { SetupScreen() }
+
+    /** Miles, °F, bar and mi/kWh everywhere. */
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h5200dp-xxhdpi")
+    fun imperial() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        Units.dist = Units.Dist.MI; Units.temp = Units.Temp.F; Units.eff = Units.Eff.MIKWH; Units.press = Units.Press.BAR
+        try {
+            val w = TripWriter(ctx, 1_764_000_000_000)
+            samples.forEach { w.add(it.copy(t = 1_764_000_000_000 + it.t)) }
+            w.finish()
+            shot("trip_detail_imperial") { TripDetail(TripStore.list(ctx).first()) {} }
+            Dash.setPhone(ctx, myPhone)
+            captureRoboImage("build/outputs/roborazzi/home_imperial.png") {
+                MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = Bg, background = Bg, surface = CardC, onSurface = Ink)) {
+                    HomeScreen(LiveState(), car, System.currentTimeMillis()) {} }
+            }
+        } finally { Units.dist = Units.Dist.KM; Units.temp = Units.Temp.C; Units.eff = Units.Eff.KWH100; Units.press = Units.Press.PSI }
+    }
 }

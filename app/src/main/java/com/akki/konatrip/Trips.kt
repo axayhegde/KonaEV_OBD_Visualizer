@@ -20,15 +20,19 @@ data class Sample(
     val cellMin: Double = Double.NaN, val cellMax: Double = Double.NaN, val inletC: Double = Double.NaN,
     val auxV: Double = Double.NaN, val socBms: Double = Double.NaN, val maxRegenKw: Double = Double.NaN,
     val maxPowerKw: Double = Double.NaN, val inC: Double = Double.NaN, val odo: Double = Double.NaN,
+    // since 0.31: tyre pressures (psi) and temperatures (°C) in the order FL, FR, RL, RR, and battery health (%)
+    val tp: List<Double> = NAN4, val tt: List<Double> = NAN4, val soh: Double = Double.NaN,
 ) {
     private fun values() = listOf(lat, lon, alt, kmh, soc, kw, battC, ced, cec, outC, volt, amp, battMinC,
-        cellMin, cellMax, inletC, auxV, socBms, maxRegenKw, maxPowerKw, inC, odo)
+        cellMin, cellMax, inletC, auxV, socBms, maxRegenKw, maxPowerKw, inC, odo) + tp + tt + soh
 
     fun csv() = "$t," + values().joinToString(",")
 
     companion object {
         val COLS = listOf("lat", "lon", "alt", "kmh", "soc", "kw", "battC", "ced", "cec", "outC", "volt", "amp", "battMinC",
-            "cellMin", "cellMax", "inletC", "auxV", "socBms", "maxRegenKw", "maxPowerKw", "inC", "odo")
+            "cellMin", "cellMax", "inletC", "auxV", "socBms", "maxRegenKw", "maxPowerKw", "inC", "odo",
+            "tpFL", "tpFR", "tpRL", "tpRR", "ttFL", "ttFR", "ttRL", "ttRR", "soh")
+        val NAN4 = List(4) { Double.NaN }
         val HEADER = "t," + COLS.joinToString(",")
 
         /** Reads by column name, so logs written by older versions still load. */
@@ -37,7 +41,8 @@ data class Sample(
             fun d(name: String) = header.indexOf(name).takeIf { it in 1 until v.size }?.let { v[it].toDoubleOrNull() } ?: Double.NaN
             return Sample(v[0].toLong(), d("lat"), d("lon"), d("alt"), d("kmh"), d("soc"), d("kw"), d("battC"), d("ced"), d("cec"),
                 d("outC"), d("volt"), d("amp"), d("battMinC"), d("cellMin"), d("cellMax"), d("inletC"), d("auxV"), d("socBms"),
-                d("maxRegenKw"), d("maxPowerKw"), d("inC"), d("odo"))
+                d("maxRegenKw"), d("maxPowerKw"), d("inC"), d("odo"),
+                listOf("tpFL", "tpFR", "tpRL", "tpRR").map(::d), listOf("ttFL", "ttFR", "ttRL", "ttRR").map(::d), d("soh"))
         }
     }
 }
@@ -181,10 +186,13 @@ object TripStore {
 
     fun csvFile(c: Context, id: Long) = File(dir(c), "$id.csv")
 
-    fun samples(c: Context, id: Long): List<Sample> {
+    fun samples(c: Context, id: Long): List<Sample> = trimIdleTail(rawSamples(c, id))
+
+    /** Every logged sample, idle tail included. */
+    fun rawSamples(c: Context, id: Long): List<Sample> {
         val lines = csvFile(c, id).takeIf { it.exists() }?.readLines() ?: return emptyList()
         val header = lines.firstOrNull()?.split(',') ?: return emptyList()
-        return trimIdleTail(lines.drop(1).mapNotNull { runCatching { Sample.parse(it, header) }.getOrNull() })
+        return lines.drop(1).mapNotNull { runCatching { Sample.parse(it, header) }.getOrNull() }
     }
 
     /** Writes the summary, or drops trips under 300 m (e.g. sitting in the car, charging). */

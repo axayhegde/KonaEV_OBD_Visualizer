@@ -194,7 +194,7 @@ fun EnergyBars(bars: List<Double>, avg: Double, xMax: Double, cursor: Float?, on
         }
         xt.forEach { v ->
             val px = left + w * (v / xMax).toFloat()
-            val s = lbl(v, if (xt.size > 1) xt[1] - xt[0] else 1.0) + if (v == xt.last()) " km" else ""
+            val s = lbl(v, if (xt.size > 1) xt[1] - xt[0] else 1.0) + if (v == xt.last()) " ${Units.dU}" else ""
             val tw = labelPaint.measureText(s)
             drawContext.canvas.nativeCanvas.drawText(s, (px - tw / 2).coerceIn(left, size.width - tw), size.height - 4.dp.toPx(), labelPaint)
         }

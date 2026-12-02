@@ -152,7 +152,7 @@ The head unit shows a Driving / Climate / Electronics / Battery care split, but 
 ## Other Kona versions
 Things are set up for the **India 39.2 kWh, 90-cell** Kona Electric:
 - Battery capacity is `CAPACITY_KWH = 39.2` in `app/src/main/java/com/akki/konatrip/Trips.kt`. The 64 kWh pack also has 98 cells, but the app reads 96 cell slots and the cell map shows 90.
-- Money is shown in ₹. Distances are in km, pressures in psi, and temperatures in °C.
+- Money is shown in ₹. Units are chosen in **Setup → Units** (km or miles, °C or °F, psi/bar/kPa, and kWh/100 km, km/kWh, Wh/km, kWh/100 mi, mi/kWh or Wh/mi). Data is always stored metric. The Upkeep tab's service intervals stay in km.
 - The OBD byte offsets come from community tables (evDash, JejuSoul) and were checked on one car. If a value looks wrong, use **Setup → Share debug data** (the latest raw replies from the car) to compare against `Obd.kt`.
 - Four requests at the end of `Kona.SLOW` (climate 7B3 220101/220102, motor 7E2 2101/2102) are probes: they are read and saved in the debug data but not decoded yet. They are there to find the climate and electronics power the head unit shows.
 
@@ -168,12 +168,15 @@ Things are set up for the **India 39.2 kWh, 90-cell** Kona Electric:
 | `CarApp.kt`, `AaPages.kt` | Android Auto screens, drawn on the car's surface |
 | `Home.kt`, `TripsUi.kt`, `TripDetail.kt`, `Health.kt`, `MainActivity.kt` | Phone screens (Jetpack Compose); Setup is in `MainActivity.kt` |
 | `Charts.kt`, `Ui.kt` | Trip charts (`TripChart`, `EnergyBars`) and shared UI pieces |
+| `Dash.kt`, `CarDash.kt`, `Designer.kt` | Customisable dashboards: the reading catalogue (`Widgets`), saved layouts (`Dash`), the car screen painter and custom pages (`CarPainter`, `TilesArt`), and the designer with its live preview |
+| `Units.kt` | Display units (distance, temperature, pressure, efficiency) |
+| `TripExport.kt` | Export for analysis: one trip as JSON, or every trip as a zip with a README describing each column |
 | `Compact.kt` | Android Auto pages for the split-screen card (2/3 and 1/3 of the screen) |
 | `AutoStart.kt` | Starts recording when the phone connects to the car's Bluetooth |
 | `TripBackup.kt` | Backup and restore to a zip in Downloads |
 | `app/src/test/` | Unit tests and Robolectric screenshot tests (`./gradlew testSideDebugUnitTest`) |
 
-Data on the phone (app-private storage): `files/trips/<id>.csv` (one row per ~second: GPS, speed, power, temperatures, and more) and `.sum` summaries, `files/charges.csv`, `files/charge-readings/`, and `files/raw_latest.txt` (debug).
+Data on the phone (app-private storage): `files/trips/<id>.csv` (one row per ~second: GPS, speed, power, outside/cabin/battery temperatures, tyre pressures and temperatures, and more) and `.sum` summaries, `files/charges.csv`, `files/charge-readings/`, and `files/raw_latest.txt` (debug).
 
 ## Privacy
 Everything is stored only on the phone. The app makes two kinds of network request: map tiles from OpenStreetMap, and place names for trip start and end points from Android's geocoder (Google). Backups and shared debug files leave the phone only when you choose to share them.

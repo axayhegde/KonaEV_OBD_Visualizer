@@ -1,0 +1,72 @@
+package com.akki.konatrip
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UnitsTest {
+    @After fun reset() { Units.dist = Units.Dist.KM; Units.temp = Units.Temp.C; Units.eff = Units.Eff.KWH100; Units.press = Units.Press.PSI }
+
+    @Test fun conversions() {
+        Units.dist = Units.Dist.MI; Units.temp = Units.Temp.F; Units.press = Units.Press.BAR
+        assertEquals(62.137, Units.d(100.0), 0.001)
+        assertEquals("mph", Units.sU)
+        assertEquals(77.0, Units.t(25.0), 1e-9)
+        assertEquals("77°", Units.deg(25.0))
+        assertEquals(9.0, Units.dt(5.0), 1e-9)
+        assertEquals("2.5", Units.pf(36.0)) // 36 psi = 2.48 bar
+        Units.press = Units.Press.KPA; assertEquals("248", Units.pf(36.0))
+    }
+
+    @Test fun efficiency() {
+        val per100 = 14.0
+        val want = mapOf(Units.Eff.KWH100 to 14.0, Units.Eff.KMKWH to 7.1429, Units.Eff.WHKM to 140.0,
+            Units.Eff.KWH100MI to 22.531, Units.Eff.MIKWH to 4.4383, Units.Eff.WHMI to 225.31)
+        want.forEach { (e, v) -> Units.eff = e; assertEquals(e.name, v, Units.e(per100), 0.01) }
+        Units.eff = Units.Eff.KMKWH; assertEquals("–", Units.ef(Double.NaN)); assertEquals("7.1", Units.ef(per100))
+    }
+}
+
+class DashTest {
+    @Test fun defaultsAreTheOriginalLayouts() {
+        assertEquals(listOf("car", "s.charge", "s.health", "s.odo"), Dash.decodePhone(null))
+        assertEquals(listOf("p.car", "p.trip", "p.range", "p.tyres"), Dash.decodeCar(null).map { it.builtin })
+        assertEquals(Dash.PHONE_DEFAULT, Dash.decodePhone("nonsense,also"))
+    }
+
+    @Test fun carPagesRoundTrip() {
+        val pages = listOf(CarPage("p.tyres"), CarPage(title = "Temps | in, out", tiles = listOf("outside", "cabin", "batt", "tyretemps")), CarPage("p.car"))
+        val back = Dash.decodeCar(Dash.encodeCar(pages))
+        assertEquals(3, back.size)
+        assertEquals("p.tyres", back[0].builtin)
+        assertEquals("Temps   in  out", back[1].title)
+        assertEquals(listOf("outside", "cabin", "batt", "tyretemps"), back[1].tiles)
+    }
+
+    @Test fun carPagesDropUnknownAndPhoneOnlyReadingsAndCapAtSix() {
+        val p = Dash.decodeCar("c|Mine|outside,gone,s.health,cabin,batt,soc,range,odo,soh")[0]
+        assertEquals(listOf("outside", "cabin", "batt", "soc", "range", "odo"), p.tiles)
+    }
+
+    @Test fun everyWidgetReadsWithoutData() {
+        val snap = Snap(CarData(), LiveState(), emptyList(), null)
+        Widgets.all.forEach { w -> assertTrue(w.id, w.read(snap).value.isNotEmpty()) }
+        assertEquals(Widgets.all.size, Widgets.all.map { it.id }.toSet().size)
+    }
+
+    @Test fun readings() {
+        val car = CarData(socDisplay = 50.0, soh = 100.0, outdoorC = 31.0, indoorC = 24.4, battMinC = 22, battMaxC = 26,
+            tyres = listOf(36.0 to 30, 36.0 to 31, 29.0 to 30, 35.0 to 30))
+        val tally = RangeArt.Tally("SINCE FULL CHARGE", 120.0, 40.0, 16.0, 13.3, 2.0, 0.0, at = 1_000L, full = true)
+        val s = Snap(car, LiveState(), emptyList(), tally, now = 1_000L + 26 * 3_600_000L + 5 * 60_000L)
+        fun r(id: String) = Widgets.get(id)!!.read(s)
+        assertEquals("24°", r("cabin").value)
+        assertEquals("22–26°", r("batt").value)
+        assertEquals("140", r("range").value) // 19.6 kWh at the 14 kWh/100 default
+        assertEquals("26 h 5 min", r("full.time").value)
+        assertEquals("40", r("full.used").value)
+        assertTrue(r("tyre2").warn)
+        assertEquals("36 36 · 29 35", r("tyres").value)
+    }
+}

@@ -67,10 +67,10 @@ class TripArt : AaPage() {
         // distance
         val e0 = settle((t - 0.15f) / 1.3f)
         txt.textAlign = Paint.Align.LEFT; txt.typeface = regular; txt.textSize = 30f * u; txt.color = ink(255)
-        val km = "%.1f".format(s.km * e0)
+        val km = "%.1f".format(Units.d(s.km) * e0)
         c.drawText(km, l - 1f * u, a.top + 40f * u, txt)
         val kw = txt.measureText(km)
-        txt.typeface = medium; txt.textSize = 6f * u; txt.color = ink(170); c.drawText("km", l + kw + 2f * u, a.top + 40f * u, txt)
+        txt.typeface = medium; txt.textSize = 6f * u; txt.color = ink(170); c.drawText(Units.dU, l + kw + 2f * u, a.top + 40f * u, txt)
 
         // battery used: grey = where it started, white = what's left, the gap = used on this trip
         cap(c, "BATTERY", l, a.top + 57f * u, u)
@@ -94,7 +94,7 @@ class TripArt : AaPage() {
         // right: four stats
         val rl = mid + 5f * u; val cw = (rr - rl) / 2
         val vs = if (s.per100.isNaN() || s.usualPer100.isNaN() || s.usualPer100 <= 0) null else ((s.per100 / s.usualPer100 - 1) * 100).roundToInt()
-        stat(c, "EFFICIENCY", if (s.per100.isNaN()) "–" else "%.1f".format(s.per100), "kWh/100", rl, a.top + 40f * u, u, VALUE_U * u, t, 0.45f)
+        stat(c, "EFFICIENCY", Units.ef(s.per100), Units.eShort, rl, a.top + 40f * u, u, VALUE_U * u, t, 0.45f)
         vs?.let {
             val e = settle((t - 0.6f) / 0.9f)
             txt.typeface = medium; txt.textSize = 5.4f * u; txt.textAlign = Paint.Align.LEFT
@@ -102,8 +102,8 @@ class TripArt : AaPage() {
             c.drawText(if (it <= 0) "${-it}% better than usual" else "$it% more than usual", rl, a.top + 50f * u, txt)
         }
         stat(c, "ENERGY", "%.1f".format(s.kwh), "kWh", rl + cw * 1.16f, a.top + 40f * u, u, VALUE_U * u, t, 0.55f)
-        stat(c, "AVG SPEED", "${s.avgKmh.roundToInt()}", "km/h", rl, a.top + 82f * u, u, VALUE_U * u, t, 0.65f)
-        stat(c, "REGEN", "+${"%.1f".format(s.regenKm)}", "km", rl + cw * 1.16f, a.top + 82f * u, u, VALUE_U * u, t, 0.75f)
+        stat(c, "AVG SPEED", "${Units.spd(s.avgKmh).roundToInt()}", Units.sU, rl, a.top + 82f * u, u, VALUE_U * u, t, 0.65f)
+        stat(c, "REGEN", "+${"%.1f".format(Units.d(s.regenKm))}", Units.dU, rl + cw * 1.16f, a.top + 82f * u, u, VALUE_U * u, t, 0.75f)
     }
 }
 
@@ -116,7 +116,7 @@ class HealthArt : AaPage() {
         c.drawColor(ink(0))
         val u = a.height() / 100f
         val l = a.left + 5f * u; val mid = a.left + a.width() * 0.52f // the tyre layout needs a little more room
-        cap(c, "TYRES  ·  PSI", l, a.top + 9f * u, u)
+        cap(c, "TYRES  ·  ${Units.pU.uppercase()}", l, a.top + 9f * u, u)
 
         // top view of the car, nose up, between the four readings
         val e0 = settle((t - 0.1f) / 1.0f)
@@ -143,9 +143,9 @@ class HealthArt : AaPage() {
             txt.textAlign = if (right) Paint.Align.LEFT else Paint.Align.RIGHT
             val x = if (right) wx + 4f * u else wx - 4f * u
             txt.color = if (low) amber else ink(255, (255 * e).toInt())
-            c.drawText(psi?.roundToInt()?.toString() ?: "––", x, wy + 6f * u, txt)
+            c.drawText(Units.pf(psi), x, wy + 6f * u, txt)
             txt.typeface = medium; txt.textSize = 4.2f * u; txt.color = ink(165, (255 * e).toInt()); txt.letterSpacing = 0.05f
-            c.drawText(labels[i] + (temp?.let { " · $it°" } ?: ""), x, wy + 12.5f * u, txt); txt.letterSpacing = 0f
+            c.drawText(labels[i] + (temp?.let { " · ${Units.deg(it.toDouble())}" } ?: ""), x, wy + 12.5f * u, txt); txt.letterSpacing = 0f
         }
 
         val dv = settle((t - 0.2f) / 0.9f); val my = (a.top + a.bottom) / 2f; val half = (a.height() / 2f - 8f * u) * dv
@@ -153,12 +153,12 @@ class HealthArt : AaPage() {
 
         val rl = mid + 5f * u
         cap(c, "TEMPERATURES", rl, a.top + 9f * u, u)
-        val batt = if (battMin != null && battMax != null) (if (battMin == battMax) "$battMin°" else "$battMin–$battMax°") else "––"
+        val batt = battRange(battMin, battMax)
         val warm = (battMax ?: 0) >= 40
         val row1 = cy - 0.55f * 32f * u + 6f * u; val row2 = cy + 0.55f * 32f * u + 6f * u
         stat(c, "BATTERY", batt, if (warm) "warm" else "", rl, row1, u, VALUE_U * u, t, 0.4f, if (warm) amber else null)
-        stat(c, "OUTSIDE", outside?.let { "${it.roundToInt()}°" } ?: "––", "", rl, row2, u, VALUE_U * u, t, 0.5f)
-        stat(c, "CABIN", cabin?.let { "${it.roundToInt()}°" } ?: "––", "", rl + (a.right - 5f * u - rl) / 2, row2, u, VALUE_U * u, t, 0.6f)
+        stat(c, "OUTSIDE", Units.deg(outside), "", rl, row2, u, VALUE_U * u, t, 0.5f)
+        stat(c, "CABIN", Units.deg(cabin), "", rl + (a.right - 5f * u - rl) / 2, row2, u, VALUE_U * u, t, 0.6f)
     }
 }
 
@@ -198,4 +198,11 @@ fun fitPage(full: Rect): Rect {
     if (full.height() == 0 || full.width() >= full.height() * MIN_ASPECT) return full
     val h = (full.width() / MIN_ASPECT).toInt(); val top = full.top + (full.height() - h) / 2
     return Rect(full.left, top, full.right, top + h)
+}
+
+/** Battery temperature as "24°" or "22–26°", in the chosen scale. */
+fun battRange(lo: Int?, hi: Int?) = when {
+    lo == null || hi == null -> "––"
+    lo == hi -> Units.deg(lo.toDouble())
+    else -> "${Units.t(lo.toDouble()).roundToInt()}–${Units.deg(hi.toDouble())}"
 }

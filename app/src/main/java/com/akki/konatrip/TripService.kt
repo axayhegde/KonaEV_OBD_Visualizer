@@ -144,6 +144,7 @@ class TripService : Service() {
                                 n(car.cellMinV ?: cells.minOrNull()), n(car.cellMaxV ?: cells.maxOrNull()),
                                 n(car.inletC), n(car.auxV), n(car.socBms), n(car.maxRegenKw), n(car.maxPowerKw),
                                 n(car.indoorC), n(car.odoKm),
+                                car.tyres?.map { it.first } ?: Sample.NAN4, car.tyres?.map { it.second.toDouble() } ?: Sample.NAN4, n(car.soh),
                             )
                             val moved = moving(sample, prevSample)
                             prevSample = sample

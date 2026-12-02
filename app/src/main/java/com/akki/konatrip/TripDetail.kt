@@ -97,7 +97,7 @@ private class TripSeries(val s: List<Sample>) {
     val totalKm = km.lastOrNull() ?: 0.0
     /** Distance on the x axis when GPS worked, otherwise minutes. */
     val byKm = totalKm >= 0.5
-    val x = DoubleArray(s.size) { if (byKm) km[it] else (s[it].t - s.first().t) / 60000.0 }
+    val x = DoubleArray(s.size) { if (byKm) Units.d(km[it]) else (s[it].t - s.first().t) / 60000.0 }
 
     private fun idx(v: Double): Int { var lo = 0; var hi = x.size - 1; while (lo < hi) { val m = (lo + hi) / 2; if (x[m] < v) lo = m + 1 else hi = m }; return lo }
 
@@ -124,7 +124,7 @@ private class TripSeries(val s: List<Sample>) {
     /** Replay position (0..1 of samples) for a point [frac] along the x axis. */
     fun posAt(frac: Float): Float = if (x.size < 2) 0f else idx((x.last()) * frac).toFloat() / (x.size - 1)
     val xMax get() = x.lastOrNull()?.takeIf { it > 0 } ?: 1.0
-    val xUnit get() = if (byKm) "km" else "min"
+    val xUnit get() = if (byKm) Units.dU else "min"
 
     fun cursor(i: Int) = ((x.getOrNull(i) ?: 0.0) / max(1e-9, x.lastOrNull() ?: 1.0)).toFloat()
 }
@@ -164,13 +164,8 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = back) { Text("‹ Trips", color = Ink, fontSize = 16.sp) }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = {
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", TripStore.csvFile(ctx, t.id))
-                ctx.startActivity(Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    "Export trip log",
-                ))
-            }) { Text("Export", color = Ink) }
+            // everything logged on this trip, as one JSON file with each column described (for AI or a spreadsheet)
+            TextButton(onClick = { runCatching { TripExport.shareTrip(ctx, t) } }) { Text("Export", color = Ink) }
             TextButton(onClick = { confirm = true }) { Text("Delete", color = Red) }
         }
         Header(places?.let { (a, b) -> if (a == b) "Around $a" else "$a → $b" } ?: partOfDay(t.start),
@@ -179,18 +174,18 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
         // ---- Hero: the one number that matters, with context ----
         Panel {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(f(t.per100), color = Ink, fontSize = 52.sp, fontWeight = FontWeight.Light)
-                Text(" kWh/100km", color = Dim, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+                Text(Units.ef(t.per100), color = Ink, fontSize = 52.sp, fontWeight = FontWeight.Light)
+                Text(" ${Units.eU}", color = Dim, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
             }
             vsUsual(t.per100, usual)?.let { (txt, _) -> Note(txt) }
             Row {
-                Stat("Distance", f(t.km), "km", Modifier.weight(1f))
+                Stat("Distance", f(Units.d(t.km)), Units.dU, Modifier.weight(1f))
                 Stat("Time", durFmt(t.minutes), "", Modifier.weight(1f))
                 Stat("Energy", f(t.kwh, 1), "kWh", Modifier.weight(1f))
             }
             Row {
                 Stat("Battery used", f(t.socStart - t.socEnd, 0), "%", Modifier.weight(1f))
-                Stat("Avg speed", f(t.avgKmh, 0), "km/h", Modifier.weight(1f))
+                Stat("Avg speed", f(Units.spd(t.avgKmh), 0), Units.sU, Modifier.weight(1f))
                 // what this trip cost at home, with ~10% charging losses
                 Stat("Cost", "₹" + f(t.kwh * Prefs.tariff(ctx) * 1.1, 0), "", Modifier.weight(1f))
             }
@@ -239,7 +234,7 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
                 val avg = if (km >= 1) kwh / km * 100 else Double.NaN
                 val kmh = s.subList(max(0, i - 5), min(s.size, i + 6)).vals { it.kmh }.average()
                 Row {
-                    Stat("Speed", f(kmh, 0), "km/h", Modifier.weight(1f))
+                    Stat("Speed", f(Units.spd(kmh), 0), Units.sU, Modifier.weight(1f))
                     Stat("Battery", f(cur.soc, 0), "%", Modifier.weight(1f))
                     Stat("Energy so far", f(kwh, 2), "kWh", Modifier.weight(1f))
                 }
@@ -250,11 +245,11 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
         val scrub: (Float) -> Unit = { fx -> playing = false; pos = ts.posAt(fx) }
         val bars = remember(ts) { ts.efficiencyBars() }
         if (bars.isNotEmpty()) Panel("Energy use along the way") {
-            Note("kWh/100km for each stretch of road. Bars below zero mean regen gave energy back.")
-            EnergyBars(bars, t.per100, ts.totalKm, c, scrub)
+            Note("kWh/100km for each stretch of road (bars stay in kWh/100km so regen can go below zero).")
+            EnergyBars(bars, t.per100, Units.d(ts.totalKm), c, scrub)
             val ok = bars.filter { !it.isNaN() }
             StatLine("Worst stretch" to "${f(ok.maxOrNull())} kWh/100", "Regen" to "${f(t.regenKwh, 2)} kWh",
-                "Regen as range" to "${f(t.regenKwh / t.per100 * 100)} km")
+                "Regen as range" to Units.df(t.regenKwh / t.per100 * 100))
         }
         remember(s, t.kwh) { energySplit(s, t.kwh) }?.let { (drive, aux) -> Panel("Where the energy went") {
             val tot = drive + aux
@@ -272,12 +267,13 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
             TripChart(listOf(Series(remember(ts) { ts.binned { it.soc } }, Ink, "Battery")), "%", ts.xMax, ts.xUnit, c, scrub)
         }
         Panel("Speed") {
-            val sp = remember(ts) { ts.binned(240) { it.kmh } }
+            val sp = remember(ts) { ts.binned(240) { Units.spd(it.kmh) } }
             val v = s.vals { it.kmh }
-            TripChart(listOf(Series(sp, Ink, "Speed")), "km/h", ts.xMax, ts.xUnit, c, scrub, yFloor = 0.0, ref = t.avgKmh to "avg ${f(t.avgKmh, 0)}")
-            StatLine("Top" to "${f(t.maxKmh, 0)} km/h", "In traffic" to if (v.isEmpty()) "–" else "${(v.count { it < 10 } * 100 / v.size)}% of time",
+            TripChart(listOf(Series(sp, Ink, "Speed")), Units.sU, ts.xMax, ts.xUnit, c, scrub, yFloor = 0.0, ref = Units.spd(t.avgKmh) to "avg ${f(Units.spd(t.avgKmh), 0)}")
+            StatLine("Top" to "${f(Units.spd(t.maxKmh), 0)} ${Units.sU}", "In traffic" to if (v.isEmpty()) "–" else "${(v.count { it < 10 } * 100 / v.size)}% of time",
                 "Stopped" to if (v.isEmpty()) "–" else "${(v.count { it < 3 } * 100 / v.size)}% of time")
         }
+        TempPanel(s, ts, c, scrub)
         Panel("Elevation") {
             val al = remember(ts) { ts.binned { it.alt } }
             TripChart(listOf(Series(al, Soft, "Height above sea level")), "m", ts.xMax, ts.xUnit, c, scrub)
@@ -297,10 +293,11 @@ fun TripDetail(t: TripSummary, back: () -> Unit) {
                 Panel("Battery temperature") {
                     val lo = remember(ts) { ts.binned { it.battMinC } }; val hi = remember(ts) { ts.binned { it.battC } }
                     val mid = remember(ts) { lo.zip(hi) { a, b -> (a + b) / 2 } }
-                    TripChart(listOf(Series(mid, Ink, "Battery"), Series(remember(ts) { ts.binned { it.inletC } }, Dim, "Coolant", dashed = true)), "°C", ts.xMax, ts.xUnit, c, scrub, band = lo to hi)
+                    val tc = { v: List<Double> -> v.map { Units.t(it) } }
+                    TripChart(listOf(Series(tc(mid), Ink, "Battery"), Series(tc(remember(ts) { ts.binned { it.inletC } }), Dim, "Coolant", dashed = true)), Units.tU, ts.xMax, ts.xUnit, c, scrub, band = tc(lo) to tc(hi))
                     val all = s.vals { it.battC }; val mins = s.vals { it.battMinC }
-                    StatLine("Start" to "${f(mid.firstOrNull { !it.isNaN() }, 0)} °C", "End" to "${f(mid.lastOrNull { !it.isNaN() }, 0)} °C",
-                        "Range" to "${f(mins.minOrNull(), 0)}–${f(all.maxOrNull(), 0)} °C")
+                    StatLine("Start" to Units.deg(mid.firstOrNull { !it.isNaN() }), "End" to Units.deg(mid.lastOrNull { !it.isNaN() }),
+                        "Range" to battRange(mins.minOrNull()?.roundToInt(), all.maxOrNull()?.roundToInt()))
                     Note("The band is the coolest to warmest battery module. 15 to 35 °C is ideal; outside that the car limits power and charging.")
                 }
             }
@@ -320,7 +317,7 @@ private fun insights(t: TripSummary, s: List<Sample>): List<Pair<Color, String>>
     val temp = s.vals { it.battC }
     if (temp.isNotEmpty()) {
         val lo = temp.min().roundToInt(); val hi = temp.max().roundToInt()
-        if (hi > 40) add(Amber to "The battery reached $hi °C, which is warm; the car may limit power to protect it.")
+        if (hi > 40) add(Amber to "The battery reached ${Units.deg(hi.toDouble())}, which is warm; the car may limit power to protect it.")
     }
 }
 
@@ -353,7 +350,7 @@ private fun BatteryPanel(s: List<Sample>) = Panel("Battery during this trip") {
     }
     Row {
         Stat("Voltage", if (v.isEmpty()) "–" else "${v.min().roundToInt()}–${v.max().roundToInt()}", "V", Modifier.weight(1f))
-        Stat("Temp", "${f(temp.firstOr(), 0)}→${f(temp.lastOr(), 0)}", "°C", Modifier.weight(1f))
+        Stat("Temp", "${f(Units.t(temp.firstOr()), 0)}→${f(Units.t(temp.lastOr()), 0)}", Units.tU, Modifier.weight(1f))
         Stat("12 V min", f(aux.minOrNull()), "V", Modifier.weight(1f))
     }
     Row {
@@ -418,4 +415,26 @@ fun TripMap(s: List<Sample>, at: Sample?, modifier: Modifier) {
     }, update = { map ->
         if (at != null) { (map.tag as Marker).position = GeoPoint(at.lat, at.lon); map.invalidate() }
     })
+}
+
+/**
+ * Outside, cabin and battery temperature over the trip (read from the car about every 8 seconds), on one chart.
+ * Shown whenever the trip has any of them.
+ */
+@Composable
+private fun TempPanel(s: List<Sample>, ts: TripSeries, c: Float?, scrub: (Float) -> Unit) {
+    val out = remember(ts) { ts.binned { it.outC }.map { Units.t(it) } }
+    val cab = remember(ts) { ts.binned { it.inC }.map { Units.t(it) } }
+    val bat = remember(ts) { ts.binned { (it.battC + it.battMinC) / 2 }.map { Units.t(it) } }
+    if ((out + cab + bat).none { !it.isNaN() }) return
+    Panel("Temperatures") {
+        TripChart(listOf(Series(out, Ink, "Outside"), Series(cab, Soft, "Cabin"), Series(bat, Dim, "Battery", dashed = true)), Units.tU, ts.xMax, ts.xUnit, c, scrub)
+        fun span(f: (Sample) -> Double) = s.vals(f).let { v -> if (v.isEmpty()) "–" else if (v.first().roundToInt() == v.last().roundToInt()) Units.deg(v.first()) else "${Units.deg(v.first())} → ${Units.deg(v.last())}" }
+        StatLine("Outside" to span { it.outC }, "Cabin" to span { it.inC }, "Battery" to span { (it.battC + it.battMinC) / 2 })
+        val cabin = s.vals { it.inC }; val outside = s.vals { it.outC }
+        if (cabin.isNotEmpty() && outside.isNotEmpty()) {
+            val d = cabin.average() - outside.average()
+            Note(if (kotlin.math.abs(d) < 2) "The cabin stayed about as warm as outside." else "The cabin was on average ${f(kotlin.math.abs(Units.dt(d)), 0)}° ${if (d < 0) "cooler" else "warmer"} than outside.")
+        }
+    }
 }

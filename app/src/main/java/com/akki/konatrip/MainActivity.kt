@@ -64,6 +64,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -78,6 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(b)
         Configuration.getInstance().userAgentValue = packageName
         TripStore.upgrade(this)
+        Units.load(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Blue, onPrimary = Ink, background = Bg, surface = CardC, onSurface = Ink, secondaryContainer = Edge)) {
                 App()
@@ -91,6 +95,7 @@ fun App() {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<TripSummary?>(null) }
+    var designing by rememberSaveable { mutableStateOf(false) }
     val live by TripService.live.collectAsState()
     // Live values when connected; anything missing falls back to the last value the car reported
     val saved = remember(live.running, live.recording, live.status) { CarStore.load(ctx) }
@@ -113,7 +118,7 @@ fun App() {
                     "Health" to rememberVectorPainter(Icons.Filled.Favorite), "Upkeep" to rememberVectorPainter(Icons.Filled.Build), "Setup" to rememberVectorPainter(Icons.Filled.Settings))
                     .forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(
-                            selected = tab == i && open == null, onClick = { tab = i; open = null },
+                            selected = tab == i && open == null && !designing, onClick = { tab = i; open = null; designing = false },
                             icon = { Icon(icon, label) }, label = { Text(label, maxLines = 1, softWrap = false) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Color.Transparent, unselectedIconColor = Dim.copy(alpha = .6f), unselectedTextColor = Dim.copy(alpha = .6f), selectedTextColor = Ink),
                         )
@@ -122,14 +127,15 @@ fun App() {
         },
     ) { pad ->
         AnimatedContent(
-            targetState = open ?: tab,
+            targetState = open ?: if (designing) "designer" else tab,
             transitionSpec = { (fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 24 }) togetherWith fadeOut(tween(180)) },
             modifier = Modifier.padding(pad).fillMaxSize().background(Bg),
             label = "screen",
         ) { target ->
             when (target) {
                 is TripSummary -> TripDetail(target) { open = null }
-                0 -> HomeScreen(live, car, savedAt) { tab = it }
+                "designer" -> DesignerScreen(live, car, savedAt, { designing = false })
+                0 -> HomeScreen(live, car, savedAt, onCustomise = { designing = true }) { tab = it }
                 1 -> TripsScreen(live) { open = it }
                 2 -> { var edits by remember { mutableIntStateOf(0) }
                        val sessions = remember(live.charge == null, edits) { ChargeLog.list(ctx) }
@@ -228,6 +234,7 @@ fun SetupScreen() = Screen {
             TextButton(onClick = { AutoStart.forget(ctx); car = null }) { Text("Turn off", color = Dim) }
         }
     }
+    UnitsPanel()
     Panel("Electricity price") {
         var v by remember { mutableStateOf(f(Prefs.tariff(ctx))) }
         Note("What you pay per kWh at home, for the cost of each trip. Charging losses (about 10%) are added for you.")
@@ -260,10 +267,43 @@ fun SetupScreen() = Screen {
             }
         }) { Text("Share debug data") }
     }
-    Note("Kona Trips 0.30 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Panel("Export for analysis") {
+        var msg by remember { mutableStateOf<String?>(null) }
+        Note("Every trip with all its raw readings (GPS, speed, power, battery, cell voltages, outside, cabin, battery and tyre temperatures), plus charges and the logbook, in one zip with a README describing each column. Ready to hand to an AI or a spreadsheet.")
+        OutlinedButton(onClick = { msg = runCatching { TripExport.shareAll(ctx); null }.getOrElse { "Couldn't make the export" } }) { Text("Export all trips") }
+        msg?.let { Note(it) }
+    }
+    Note("Kona Trips 0.31 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/axayhegde/KonaEV_OBD_Visualizer/blob/main/PRIVACY.md"))) }) { Text("Privacy policy", color = Dim) }
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://sketchfab.com/3d-models/2019-hyundai-kona-ev-9d48397817094507a4e77f526b0cdb9e"))) }) { Text("3D model on Sketchfab", color = Dim) }
     Spacer(Modifier.height(8.dp))
 }
 
+
+/** Display units. Trips are always stored in km and °C, so switching back and forth loses nothing. */
+@Composable
+fun UnitsPanel() = Panel("Units") {
+    val ctx = LocalContext.current
+    var v by remember { mutableIntStateOf(0) } // bumps to redraw after a change
+    @Composable fun <T : Enum<T>> pick(name: String, all: Array<T>, cur: T, label: (T) -> String, set: (T) -> Unit) = Column {
+        Text(name, color = Dim, fontSize = 12.sp)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            all.forEach { e -> Chip(label(e), if (e == cur) Ink else Dim, Modifier.clickable { set(e); Units.save(ctx); v++ }) }
+        }
+    }
+    key(v) {
+        pick("Distance and speed", Units.Dist.entries.toTypedArray(), Units.dist, { if (it == Units.Dist.KM) "km · km/h" else "miles · mph" }) { Units.dist = it }
+        pick("Temperature", Units.Temp.entries.toTypedArray(), Units.temp, { it.label }) { Units.temp = it }
+        pick("Tyre pressure", Units.Press.entries.toTypedArray(), Units.press, { it.label }) { Units.press = it }
+        Column {
+            Text("Efficiency", color = Dim, fontSize = 12.sp)
+            listOf(Units.Eff.entries.take(3), Units.Eff.entries.drop(3)).forEach { row ->
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { e -> Chip(e.label, if (e == Units.eff) Ink else Dim, Modifier.clickable { Units.eff = e; Units.save(ctx); v++ }) }
+                }
+            }
+        }
+        Note((if (Units.eff != Units.Eff.KWH100) "14 kWh/100 km is ${Units.ef(14.0)} ${Units.eU}. " else "") + "Applies here and on the car screen.")
+    }
+}
