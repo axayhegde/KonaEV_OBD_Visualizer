@@ -2,11 +2,13 @@
 
 An Android app that reads the Kona Electric over a Bluetooth OBD adapter. It logs every trip (GPS route, energy, driving style), every charge (with charge curves and an optional cost log), and battery and car health. On the car's Android Auto screen it shows four swipeable pages: the car, the current trip, range since the last full charge, and tyres and temperatures. A charging screen replaces them while the car charges.
 
+The phone's Car tab and the car screen pages are dashboards you can rearrange: every reading is its own widget, placed in a designer with a live preview. Units (km or miles, °C or °F, psi, bar or kPa, and six efficiency units) are set in **Setup → Units**. Trips can be exported as JSON for your own analysis.
+
 All data stays on the phone. There is no account, server or analytics.
 
 > **Using an AI coding agent?** Point it at [`AGENTS.md`](AGENTS.md). It holds step-by-step setup instructions written for agents (Claude Code, Codex, Cursor and others). For example: *"Read AGENTS.md and set this app up for my car."*
 
-**Get the app:** [Kona Trips on Google Play](https://play.google.com/store/apps/details?id=dev.akki.konacluster) (open testing, India). To join the test first, open [play.google.com/apps/testing/dev.akki.konacluster](https://play.google.com/apps/testing/dev.akki.konacluster) on your phone. Version 0.30 is waiting for Google's review, so these links may not work until it is approved. You can also build it yourself with the steps below.
+**Get the app:** [Kona Trips on Google Play](https://play.google.com/store/apps/details?id=dev.akki.konacluster) (India). Version 0.32 was sent to Google for review on 2 December 2026, so the link may show "not found" until it is approved. You can also build it yourself with the steps below.
 
 ## Screenshots
 
@@ -14,9 +16,15 @@ All data stays on the phone. There is no account, server or analytics.
 |---|---|---|---|
 | <img src="docs/screenshots/car.png" width="200" alt="Car tab"> | <img src="docs/screenshots/trips.png" width="200" alt="Trips tab"> | <img src="docs/screenshots/trip-detail.png" width="200" alt="Trip detail"> | <img src="docs/screenshots/health.png" width="200" alt="Health tab"> |
 
-| Charging | Upkeep: battery | Upkeep: car logs |
-|---|---|---|
-| <img src="docs/screenshots/charging.png" width="200" alt="Charging tab"> | <img src="docs/screenshots/upkeep-battery.png" width="200" alt="Upkeep battery trends"> | <img src="docs/screenshots/upkeep-car-logs.png" width="200" alt="Upkeep car logs"> |
+| Charging | Upkeep: battery | Upkeep: car logs | Trip temperatures |
+|---|---|---|---|
+| <img src="docs/screenshots/charging.png" width="200" alt="Charging tab"> | <img src="docs/screenshots/upkeep-battery.png" width="200" alt="Upkeep battery trends"> | <img src="docs/screenshots/upkeep-car-logs.png" width="200" alt="Upkeep car logs"> | <img src="docs/screenshots/trip-temperatures.png" width="200" alt="Outside, cabin and battery temperature over a trip"> |
+
+**Your own dashboards**
+
+| Custom Car tab | Designer: phone | Designer: car screen | Units |
+|---|---|---|---|
+| <img src="docs/screenshots/dashboard.png" width="200" alt="A custom Car tab dashboard"> | <img src="docs/screenshots/designer-phone.png" width="200" alt="Dashboard designer with live phone preview"> | <img src="docs/screenshots/designer-car.png" width="200" alt="Dashboard designer for the car screen"> | <img src="docs/screenshots/units.png" width="200" alt="Setup with units"> |
 
 **Android Auto**
 
@@ -24,7 +32,7 @@ All data stays on the phone. There is no account, server or analytics.
 |---|---|
 | <img src="docs/screenshots/aa-car.png" width="400" alt="Android Auto car page"> | <img src="docs/screenshots/aa-trip.png" width="400" alt="Android Auto current trip"> |
 | <img src="docs/screenshots/aa-range.png" width="400" alt="Android Auto range and since full charge"> | <img src="docs/screenshots/aa-tyres.png" width="400" alt="Android Auto tyres and temperatures"> |
-| <img src="docs/screenshots/aa-charging.png" width="400" alt="Android Auto charging screen"> | |
+| <img src="docs/screenshots/aa-charging.png" width="400" alt="Android Auto charging screen"> | <img src="docs/screenshots/aa-custom-page.png" width="400" alt="Android Auto custom page of readings"> |
 
 ---
 
