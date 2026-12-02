@@ -128,14 +128,14 @@ fun sohVerdict(soh: Double?) = when { soh == null -> "–"; soh >= 95 -> "Excell
  * two to a row. Everything animates once when the page opens, then stays still. Trips live on the Trips tab.
  */
 @Composable
-fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, dash: List<String>? = null, onCustomise: (() -> Unit)? = null, goTab: (Int) -> Unit) = Column(
+fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, dash: List<String>? = null, onCustomise: (() -> Unit)? = null, preview: Boolean = false, goTab: (Int) -> Unit) = Column(
     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF161616), Bg), endY = 1400f)).verticalScroll(rememberScrollState()),
 ) {
     val ctx = LocalContext.current
     val items = dash ?: remember { Dash.phone(ctx) }
     val trips = remember(s.recording) { TripStore.list(ctx) }
     val tally by produceState<RangeArt.Tally?>(null, s.recording, savedAt) { value = withContext(Dispatchers.IO) { sinceCharge(ctx, car)?.first } }
-    val snap = Snap(car, s, trips, tally)
+    val snap = Snap(car, s, trips, tally, tariff = Prefs.tariff(ctx))
     val charging = s.charge != null
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it[Manifest.permission.ACCESS_FINE_LOCATION] == true && it[Manifest.permission.BLUETOOTH_CONNECT] == true) TripService.start(ctx)
@@ -161,30 +161,60 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, dash: List<String>? = 
                 else -> "Parked · ${agoFmt(savedAt)}"
             }, color = Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
         }
-        BtChip(s.running, s.car.socBms != null, connect)
+        // the dashboard designer, where it's seen: top of the Car tab
+        onCustomise?.let { Text("Edit", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50)).background(CardC).clickable(onClick = it).padding(horizontal = 14.dp, vertical = 8.dp)) }
+        BtChip(s.running, s.car.socBms != null, if (preview) ({}) else connect)
     }
 
-    // Big items full width; readings two to a row, in the order chosen
-    val rows = remember(items) {
-        buildList<List<String>> { var pair = mutableListOf<String>()
-            items.forEach { id -> if (Widgets.get(id)?.big == true) { if (pair.isNotEmpty()) add(pair); pair = mutableListOf(); add(listOf(id)) }
-                else { pair += id; if (pair.size == 2) { add(pair); pair = mutableListOf() } } }
-            if (pair.isNotEmpty()) add(pair) }
-    }
-    rows.forEach { row ->
-        when (val id = row.singleOrNull()?.takeIf { Widgets.get(it)?.big == true }) {
-            "car" -> CarTurntable(car.tyres, Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
-            "s.charge" -> ChargeSection(snap, trips, charging)
-            "s.health" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).clickable { goTab(3) }) { HealthSection(car) }
-            "s.odo" -> OdoSection(car)
-            else -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { w -> Widgets.get(w)?.let { DashTile(it, it.read(snap), Modifier.weight(1f)) } }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
+    // Big items full width; readings in halves, left or right as placed
+    val rows = remember(items) { Dash.rows(items) }
+    rows.forEach { row -> DashRow(row, snap, trips) { goTab(3) } }
     onCustomise?.let { TextButton(onClick = it, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)) { Text("Customise dashboards", color = Dim) } }
     Spacer(Modifier.height(24.dp))
+}
+
+/** One row of a phone dashboard: a big section, a full width reading, or two halves. [still] draws the car as a plain picture (thumbnails). */
+@Composable
+fun DashRow(row: Dash.Line, snap: Snap, trips: List<TripSummary>, still: Boolean = false, openHealth: () -> Unit = {}) {
+    val car = snap.car
+    val full = row.full?.let { Widgets.get(it) }
+    when (full?.id) {
+        null -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(row.left, row.right).forEach { id -> Widgets.get(id ?: "")?.let { WidgetCell(it, snap, false, still, Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f)) }
+        }
+        "car" -> if (still) CarStill(Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
+            else CarTurntable(car.tyres, Modifier.fillMaxWidth().height(290.dp).padding(horizontal = 8.dp))
+        "s.charge" -> ChargeSection(snap, trips, snap.live.charge != null)
+        "s.health" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = openHealth)) { HealthSection(car) }
+        "s.odo" -> OdoSection(car)
+        "cellmap" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardC).clickable(onClick = openHealth).padding(16.dp)) {
+            Text("Cell map", color = Dim, fontSize = 12.sp)
+            if (car.cells.count { it != null } >= 10) { Spacer(Modifier.height(10.dp)); CellMap(car.cells, ripple = !still) }
+            else Text("Shows after connecting", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+        else -> WidgetCell(full, snap, true, still, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth())
+    }
+}
+
+/** One reading on its own: a tile, or the car's picture. [wide] = full width, bigger type. */
+@Composable
+fun WidgetCell(w: Widget, snap: Snap, wide: Boolean, still: Boolean = false, modifier: Modifier = Modifier) {
+    if (w.id != "carpic") return DashTile(w, w.read(snap), modifier, wide)
+    val r = w.read(snap)
+    Column(modifier.height(if (wide) 220.dp else TILE_H).clip(RoundedCornerShape(16.dp)).background(CardC).padding(top = 10.dp, bottom = 6.dp)) {
+        Text(if (snap.ready) "READY" else r.value, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        CarStill(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp))
+    }
+}
+
+private val TILE_H = 112.dp
+
+/** The car's first turntable frame, without the 120-frame turntable: for small previews. */
+@Composable
+fun CarStill(modifier: Modifier) {
+    val ctx = LocalContext.current
+    val img = remember { ctx.assets.list("car")!!.sorted().first().let { n -> ctx.assets.open("car/$n").use { BitmapFactory.decodeStream(it) }.asImageBitmap() } }
+    Image(img, "Kona", modifier, contentScale = ContentScale.Fit)
 }
 
 /** Charge: a light strip filled to the battery level, range and % beside it. */
@@ -235,15 +265,20 @@ private fun OdoSection(car: CarData) = Column(Modifier.fillMaxWidth().padding(ho
     Text(listOfNotNull(cycles, aux).joinToString("  ·  "), color = if ((car.auxV ?: 13.0) < 12.2) Amber else Dim, fontSize = 13.sp)
 }
 
-/** One reading as a phone tile: label, value with unit, and a line under it. */
+/** One reading as a phone tile: label, value with unit, a level line if it has one, and a line under it. */
 @Composable
-fun DashTile(w: Widget, r: Reading, modifier: Modifier = Modifier) = Column(modifier.clip(RoundedCornerShape(16.dp)).background(CardC).padding(horizontal = 16.dp, vertical = 14.dp)) {
+fun DashTile(w: Widget, r: Reading, modifier: Modifier = Modifier, wide: Boolean = false) = Column(
+    modifier.height(if (wide) 132.dp else TILE_H).clip(RoundedCornerShape(16.dp)).background(CardC).padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalArrangement = Arrangement.SpaceBetween,
+) {
     Text(w.label, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(r.value, color = if (r.warn) Amber else Ink, fontSize = if (r.value.length > 9) 20.sp else if (r.value.length > 6) 24.sp else 30.sp,
+        val big = if (wide) 44.sp else 30.sp
+        Text(r.value, color = if (r.warn) Amber else Ink, fontSize = if (r.value.length > 9) big * 0.66f else if (r.value.length > 6) big * 0.8f else big,
             fontWeight = FontWeight.Light, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-        if (r.unit.isNotEmpty()) Text(" ${r.unit}", color = Dim, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(bottom = 5.dp))
+        if (r.unit.isNotEmpty()) Text(" ${r.unit}", color = Dim, fontSize = if (wide) 15.sp else 13.sp, maxLines = 1, modifier = Modifier.padding(bottom = if (wide) 8.dp else 5.dp))
     }
+    r.bar?.let { LightStrip(it * 100, false) }
     Text(r.sub ?: " ", color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
