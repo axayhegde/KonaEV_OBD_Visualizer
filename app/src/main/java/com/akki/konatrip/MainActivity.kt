@@ -143,7 +143,7 @@ fun App() {
                            ChargeLog.update(ctx, it); edits++ } }
                 3 -> HealthScreen(live, car, savedAt)
                 4 -> MaintenanceScreen(car)
-                else -> SetupScreen()
+                else -> SetupScreen { designing = true }
             }
         }
     }
@@ -183,7 +183,7 @@ fun rememberLocationAsk(): () -> Unit {
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("MissingPermission")
 @Composable
-fun SetupScreen() = Screen {
+fun SetupScreen(design: () -> Unit = {}) = Screen {
     val ctx = LocalContext.current
     var granted by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
@@ -234,6 +234,10 @@ fun SetupScreen() = Screen {
             TextButton(onClick = { AutoStart.forget(ctx); car = null }) { Text("Turn off", color = Dim) }
         }
     }
+    Panel("Dashboards") {
+        Note("Choose what the Car tab and each car screen page show, with a live preview.")
+        OutlinedButton(onClick = design) { Text("Customise dashboards") }
+    }
     UnitsPanel()
     Panel("Electricity price") {
         var v by remember { mutableStateOf(f(Prefs.tariff(ctx))) }
@@ -273,7 +277,7 @@ fun SetupScreen() = Screen {
         OutlinedButton(onClick = { msg = runCatching { TripExport.shareAll(ctx); null }.getOrElse { "Couldn't make the export" } }) { Text("Export all trips") }
         msg?.let { Note(it) }
     }
-    Note("Kona Trips 0.31 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
+    Note("Kona Trips 0.32 · set up for the 39.2 kWh Kona Electric · all trips stay on this phone")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/axayhegde/KonaEV_OBD_Visualizer/blob/main/PRIVACY.md"))) }) { Text("Privacy policy", color = Dim) }
     Note("3D model: \"2019 Hyundai Kona EV\" by tonielpro520 on Sketchfab, licensed CC BY 4.0. Rendered for this app.")
     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://sketchfab.com/3d-models/2019-hyundai-kona-ev-9d48397817094507a4e77f526b0cdb9e"))) }) { Text("3D model on Sketchfab", color = Dim) }

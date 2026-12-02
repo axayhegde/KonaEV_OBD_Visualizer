@@ -161,6 +161,8 @@ fun HomeScreen(s: LiveState, car: CarData, savedAt: Long, dash: List<String>? = 
                 else -> "Parked · ${agoFmt(savedAt)}"
             }, color = Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
         }
+        // the dashboard designer, where it's seen: top of the Car tab
+        onCustomise?.let { Text("Edit", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50)).background(CardC).clickable(onClick = it).padding(horizontal = 14.dp, vertical = 8.dp)) }
         BtChip(s.running, s.car.socBms != null, connect)
     }
 
