@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,9 +88,10 @@ fun DesignerScreen(live: LiveState, car: CarData, savedAt: Long, back: () -> Uni
     var shape by rememberSaveable { mutableIntStateOf(0) }
     var night by rememberSaveable { mutableStateOf(true) }
     var reset by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("All") }
     val trips = remember { TripStore.list(ctx) }
     val tally by produceState<RangeArt.Tally?>(null) { value = withContext(Dispatchers.IO) { sinceCharge(ctx, car)?.first } }
-    val snap = Snap(car, live, trips, tally)
+    val snap = Snap(car, live, trips, tally, tariff = Prefs.tariff(ctx))
     val painter = remember { CarPainter(ctx.assets) }
     fun savePhone(l: List<String>) { phone = l; Dash.setPhone(ctx, l) }
     fun savePages(l: List<CarPage>) { pages = l; Dash.setCar(ctx, l); sel = sel.coerceIn(0, l.size - 1) }
@@ -134,24 +136,34 @@ fun DesignerScreen(live: LiveState, car: CarData, savedAt: Long, back: () -> Uni
         // ---- what's on it, then what you can add ----
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (tab == 0) {
-                SectionTitle("On your Car tab", "Drag ≡ to reorder. Drag past the end, or tap ✕, to remove.")
-                DragList(phone, { it }, onMove = { a, b -> savePhone(phone.move(a, b)) }, onRemove = { id -> if (phone.size > 1) savePhone(phone - id) }) { id, state, handle ->
-                    val w = Widgets.get(id) ?: return@DragList
-                    ItemCard(w.label, if (w.big) "Large section" else w.group, state, handle, remove = if (phone.size > 1) { { savePhone(phone - id) } } else null) {
+                SectionTitle("On your Car tab", "Drag ≡ to reorder. Pick left, right or full width. Drag past the end, or tap ✕, to remove.")
+                val sides = Dash.sides(phone)
+                fun drop(id: String) { if (phone.size > 1) savePhone(phone.filter { Dash.id(it) != id }) }
+                DragList(phone, { Dash.id(it) }, onMove = { a, b -> savePhone(phone.move(a, b)) }, onRemove = { drop(Dash.id(it)) }) { t, state, handle ->
+                    val w = Widgets.get(Dash.id(t)) ?: return@DragList
+                    ItemCard(w.name, if (w.big) "Full width section" else w.group, state, handle, remove = if (phone.size > 1) { { drop(w.id) } } else null,
+                        extra = if (w.big) null else { {
+                            val opts = listOf("l", "r", "w")
+                            Segmented(listOf("Left", "Right", "Full"), opts.indexOf(sides[w.id] ?: "l"), small = true, modifier = Modifier.testTag("place:${w.id}")) { i ->
+                                savePhone(phone.map { if (Dash.id(it) == w.id) Dash.placed(it, opts[i]) else it })
+                            }
+                        } }) {
                         WidgetThumb(w, snap, trips, Modifier.width(104.dp).height(56.dp))
                     }
                 }
-                SectionTitle("Add widgets", "Tap a card to add it to the end. Values are your car's latest.")
-                val left = Widgets.all.filter { it.id !in phone }
+                SectionTitle("Add widgets", "Tap a card to add it. Values are your car's latest.")
+                val left = Widgets.all.filter { w -> phone.none { Dash.id(it) == w.id } }
                 if (left.isEmpty()) Note("Everything is on your dashboard.")
-                left.sortedBy { if (it.big) 0 else 1 }.groupBy { if (it.big) "Large sections" else it.group }.forEach { (g, ws) ->
+                val groups = left.map { it.group }.distinct()
+                Chips(listOf("All") + groups, filter.takeIf { it in groups } ?: "All") { filter = it }
+                left.filter { filter !in groups || it.group == filter }.groupBy { it.group }.forEach { (g, ws) ->
                     GroupLabel(g)
-                    ws.chunked(if (g == "Large sections") 1 else 2).forEach { row ->
+                    (ws.filter { it.big }.map { listOf(it) } + ws.filter { !it.big }.chunked(2)).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { w -> AddCard(w.label, Modifier.weight(1f).testTag("add:${w.id}"), { savePhone(phone + w.id) }) {
                                 WidgetThumb(w, snap, trips, Modifier.fillMaxWidth().height(if (w.big) 120.dp else 84.dp))
                             } }
-                            if (row.size == 1 && g != "Large sections") Spacer(Modifier.weight(1f))
+                            if (row.size == 1 && !row[0].big) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -174,13 +186,13 @@ fun DesignerScreen(live: LiveState, car: CarData, savedAt: Long, back: () -> Uni
                     DragList(pg.tiles, { it }, onMove = { a, b -> savePages(pages.replace(sel, pg.copy(tiles = pg.tiles.move(a, b)))) },
                         onRemove = { id -> savePages(pages.replace(sel, pg.copy(tiles = pg.tiles - id))) }) { id, state, handle ->
                         val w = Widgets.get(id) ?: return@DragList
-                        ItemCard(w.label, w.group, state, handle, remove = { savePages(pages.replace(sel, pg.copy(tiles = pg.tiles - id))) }) {
+                        ItemCard(w.name, w.group, state, handle, remove = { savePages(pages.replace(sel, pg.copy(tiles = pg.tiles - id))) }) {
                             CarTileThumb(painter, w, snap, Modifier.width(104.dp))
                         }
                     }
                     if (pg.tiles.size < Dash.MAX_TILES) {
                         SectionTitle("Add readings", "Tap a card to add it to this page.")
-                        Widgets.all.filter { !it.phoneOnly && it.id !in pg.tiles }.groupBy { it.group }.forEach { (g, ws) ->
+                        Widgets.all.filter { !it.phoneOnly && !it.big && it.id !in pg.tiles }.groupBy { it.group }.forEach { (g, ws) ->
                             GroupLabel(g)
                             ws.chunked(2).forEach { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -233,12 +245,22 @@ private fun GroupLabel(g: String) =
 
 /** A small black/white segmented control. */
 @Composable
-private fun Segmented(options: List<String>, selected: Int, small: Boolean = false, pick: (Int) -> Unit) =
-    Row(Modifier.clip(RoundedCornerShape(50)).background(CardC).padding(3.dp)) {
+private fun Segmented(options: List<String>, selected: Int, small: Boolean = false, modifier: Modifier = Modifier, pick: (Int) -> Unit) =
+    Row(modifier.clip(RoundedCornerShape(50)).background(CardC).padding(3.dp)) {
         options.forEachIndexed { i, o ->
             Text(o, color = if (i == selected) Bg else Dim, fontSize = if (small) 11.sp else 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (i == selected) Ink else Color.Transparent)
                     .clickable { pick(i) }.padding(horizontal = if (small) 8.dp else 12.dp, vertical = if (small) 4.dp else 6.dp))
+        }
+    }
+
+/** One row of category chips that scrolls sideways. */
+@Composable
+private fun Chips(options: List<String>, selected: String, pick: (String) -> Unit) =
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { o ->
+            Text(o, color = if (o == selected) Bg else Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (o == selected) Ink else CardC).clickable { pick(o) }.padding(horizontal = 12.dp, vertical = 7.dp))
         }
     }
 
@@ -293,7 +315,7 @@ private fun <T> DragList(items: List<T>, key: (T) -> String, onMove: (Int, Int) 
 /** A row in a "what's on it" list: handle, what it looks like, name, remove. */
 @Composable
 private fun ItemCard(title: String, sub: String, state: DragState, handle: Modifier, selected: Boolean = false,
-                     onClick: (() -> Unit)? = null, remove: (() -> Unit)?, visual: @Composable () -> Unit) =
+                     onClick: (() -> Unit)? = null, remove: (() -> Unit)?, extra: (@Composable () -> Unit)? = null, visual: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .background(when (state) { 2 -> Red.copy(alpha = .25f); 1 -> Edge; else -> CardC })
         .border(BorderStroke(1.dp, if (selected) Ink else Color.Transparent), RoundedCornerShape(14.dp))
@@ -302,8 +324,9 @@ private fun ItemCard(title: String, sub: String, state: DragState, handle: Modif
         Box(handle.size(44.dp, 64.dp), contentAlignment = Alignment.Center) { Text("≡", color = if (state != 0) Ink else Dim, fontSize = 22.sp) }
         Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Bg)) { visual() }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(title, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Ink, fontSize = 15.sp, maxLines = 2, lineHeight = 19.sp, overflow = TextOverflow.Ellipsis)
             Text(if (state == 2) "Let go to remove" else sub, color = if (state == 2) Ink else Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            extra?.let { Box(Modifier.padding(top = 6.dp)) { it() } }
         }
         if (remove != null) Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable(onClick = remove), contentAlignment = Alignment.Center) {
             Text("✕", color = Dim, fontSize = 15.sp)
@@ -341,8 +364,8 @@ fun Scaled(contentWidth: Dp, modifier: Modifier, fit: Boolean = true, content: @
 /** What a phone widget looks like, with your car's values: the tile, or the whole section shrunk down. */
 @Composable
 private fun WidgetThumb(w: Widget, snap: Snap, trips: List<TripSummary>, modifier: Modifier) =
-    if (w.big) Scaled(412.dp, modifier.padding(4.dp)) { Column(Modifier.background(Bg)) { DashRow(listOf(w.id), snap, trips, still = true) } }
-    else Scaled(176.dp, modifier.padding(4.dp)) { DashTile(w, w.read(snap)) }
+    if (w.big) Scaled(412.dp, modifier.padding(4.dp)) { Column(Modifier.background(Bg)) { DashRow(Dash.Line(full = w.id), snap, trips, still = true) } }
+    else Scaled(176.dp, modifier.padding(4.dp)) { WidgetCell(w, snap, false, still = true) }
 
 /** A car screen page, drawn still by the car's own painter. */
 @Composable

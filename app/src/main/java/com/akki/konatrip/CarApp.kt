@@ -192,7 +192,7 @@ class BatteryScreen(c: CarContext) : Screen(c), SurfaceCallback {
             thread { sinceCharge(carContext, car)?.let { (tl, aux) -> tally = tl; aux?.let { auxKw = it } } }
         }
         painter.dark = dark
-        val f = CarFrame.of(Snap(car, live, TripStore.listCached(carContext), tally), auxKw)
+        val f = CarFrame.of(Snap(car, live, TripStore.listCached(carContext), tally, tariff = Prefs.tariff(carContext)), auxKw)
         val pg = pages
         if (page >= pg.size) { page = pg.size - 1; fromPage = page }
         val since = t - shownAt

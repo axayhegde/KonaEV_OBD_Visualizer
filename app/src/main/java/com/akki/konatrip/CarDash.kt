@@ -18,6 +18,7 @@ import kotlin.math.roundToInt
  */
 class TilesArt(private val carOff: Bitmap, private val carOn: Bitmap) : AaPage() {
     private val bmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeWidth = 4f }
 
     fun draw(c: Canvas, a: Rect, t: Float, title: String, tiles: List<Pair<Widget, Reading>>, lights: Boolean) {
         c.drawColor(ink(0))
@@ -38,7 +39,7 @@ class TilesArt(private val carOff: Bitmap, private val carOn: Bitmap) : AaPage()
         tiles.forEachIndexed { i, (w, rd) ->
             val x = l + (i % cols) * cw; val y0 = top + (i / cols) * ch
             val e = settle((t - 0.15f - i * 0.08f) / 0.9f); val al = (255 * e).toInt()
-            if (w.id == "car") {
+            if (w.id == "car" || w.id == "carpic") {
                 val img = if (lights) carOn else carOff
                 val s = min((cw - 3f * u) / img.width, (ch - 2f * u) / img.height)
                 bmp.alpha = al
@@ -56,9 +57,14 @@ class TilesArt(private val carOff: Bitmap, private val carOn: Bitmap) : AaPage()
             c.drawText(rd.value, x, base, txt)
             val vw = txt.measureText(rd.value)
             if (rd.unit.isNotEmpty()) { txt.typeface = medium; txt.textSize = UNIT_U * u * vs / size; txt.color = ink(165, al); c.drawText(rd.unit, x + vw + 1.2f * u, base, txt) }
+            val barY = base + 3f * u
+            rd.bar?.let { b ->
+                line.color = ink(60, al); c.drawLine(x, barY, x + cw - 4f * u, barY, line)
+                line.color = if (rd.warn) amber else ink(255, al); c.drawLine(x, barY, x + (cw - 4f * u) * b.toFloat().coerceIn(0f, 1f), barY, line)
+            }
             rd.sub?.let { sub ->
                 txt.typeface = medium; txt.textSize = min(4.2f * u, ch * 0.11f); txt.color = ink(150, al)
-                c.drawText(ellipsize(sub, cw - 3f * u), x, base + txt.textSize * 1.6f, txt)
+                c.drawText(ellipsize(sub, cw - 3f * u), x, base + txt.textSize * 1.6f + if (rd.bar != null) 3f * u else 0f, txt)
             }
         }
     }

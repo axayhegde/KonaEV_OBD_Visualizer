@@ -152,7 +152,7 @@ class ScreensTest {
         CarStore.save(ctx, car)
         return ctx
     }
-    private val myPhone = listOf("car", "outside", "cabin", "batt", "tyretemps", "full.time", "full.km", "soc", "range", "model", "s.health")
+    private val myPhone = listOf("carpic", "soc", "range:w", "outside:r", "cabin", "batt", "last.speed", "full.speed", "last.eff", "full.eff", "cellmap", "full.time:w")
     private val myCar = listOf(CarPage("p.car"), CarPage(title = "Temperatures", tiles = listOf("outside", "cabin", "batt", "coolant", "tyretemps", "full.time")), CarPage("p.trip"))
 
     /** A dashboard built in the designer: the car on top, then readings two to a row, then battery health. */
@@ -160,7 +160,7 @@ class ScreensTest {
     fun homeCustom() { val ctx = withTrip(); Dash.setPhone(ctx, myPhone)
         shot("home_custom") { HomeScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, onCustomise = {}) {} } }
 
-    @Test @Config(sdk = [34], qualifiers = "w412dp-h1500dp-xxhdpi")
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h3400dp-xxhdpi")
     fun designerPhone() { val ctx = withTrip(); Dash.setPhone(ctx, myPhone)
         shot("designer_phone") { DesignerScreen(LiveState(), car, System.currentTimeMillis() - 7_200_000, {}) } }
 

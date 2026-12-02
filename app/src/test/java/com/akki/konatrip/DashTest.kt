@@ -49,6 +49,34 @@ class DashTest {
         assertEquals(listOf("outside", "cabin", "batt", "soc", "range", "odo"), p.tiles)
     }
 
+    @Test fun halvesFillLeftThenRightUnlessPinned() {
+        val rows = Dash.rows(listOf("carpic", "soc", "range:r", "outside:l", "cabin:w", "car", "odo", "gone"))
+        assertEquals(listOf(
+            Dash.Line("carpic", "soc"), Dash.Line(right = "range"), Dash.Line(left = "outside"), Dash.Line(full = "cabin"),
+            Dash.Line(full = "car"), Dash.Line(left = "odo")), rows)
+        assertEquals(mapOf("carpic" to "l", "soc" to "r", "range" to "r", "outside" to "l", "cabin" to "w", "car" to "w", "odo" to "l"),
+            Dash.sides(listOf("carpic", "soc", "range:r", "outside:l", "cabin:w", "car", "odo")))
+    }
+
+    @Test fun phoneLayoutKeepsPlacesAndUpdatesOldIds() {
+        assertEquals(listOf("soc:r", "last.speed", "range:w"), Dash.decodePhone(Dash.encodePhone(listOf("soc:r", "trip.speed", "range:w", "soc"))))
+        assertEquals(listOf("last.kwh"), Dash.decodeCar("c|A|trip.energy")[0].tiles)
+    }
+
+    @Test fun stretchesAreSeparate() {
+        val trip = TripSummary(1, 0, 30 * 60_000L, 20.0, 3.0, 0.5, 80.0, 74.0, 40.0, 70.0, 0.0, 0.0, 20.0, 25.0, 30.0, 0, 0, 0.0, 90)
+        val tally = RangeArt.Tally("x", 66.0, 20.0, 8.0, 13.3, 1.0, 100.0, at = 0L, full = true)
+        val s = Snap(CarData(), LiveState(), listOf(trip, trip.copy(id = 2, start = 3_600_000L, end = 3_600_000L + 3_600_000L, km = 40.0)), tally)
+        fun r(id: String) = Widgets.get(id)!!.read(s)
+        assertEquals("40", r("last.speed").value)
+        assertEquals("44", r("full.speed").value) // 66 km in 1.5 h
+        assertEquals("––", r("cur.speed").value)
+        assertTrue(r("full.speed").sub!!.startsWith("Since full charge"))
+        assertTrue(r("last.speed").sub!!.startsWith("Last trip"))
+        assertEquals("Average speed, last trip", Widgets.get("last.speed")!!.name)
+        assertEquals("6", r("last.used").value)
+    }
+
     @Test fun everyWidgetReadsWithoutData() {
         val snap = Snap(CarData(), LiveState(), emptyList(), null)
         Widgets.all.forEach { w -> assertTrue(w.id, w.read(snap).value.isNotEmpty()) }
