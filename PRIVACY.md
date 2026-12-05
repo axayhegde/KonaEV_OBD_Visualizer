@@ -32,4 +32,4 @@ The app is meant for adult drivers and is not directed at children.
 
 ## Contact
 
-Questions: open an issue at https://github.com/axayhegde/KonaEV_OBD_Visualizer/issues
+Questions: open an issue at https://github.com/severanceParrot/KonaEV_OBD_Visualizer/issues
