@@ -14,6 +14,14 @@ class ChargeTest {
         assertFalse(ChargeLog.missed(80.0, 60.0, false)) // driven down
     }
 
+    @Test fun bogusZeroIsNotACharge() {
+        // 4 Dec 2026: the car answered 0 % on connect, then 80 % seconds later, and a 0 -> 80 % charge was logged
+        assertFalse(ChargeLog.plausible(0.0, 80.0, 0, 5_000))
+        assertFalse(ChargeLog.plausible(30.0, 80.0, 0, 60_000))       // 50 % in a minute
+        assertTrue(ChargeLog.plausible(30.0, 80.0, 0, 8 * 3_600_000L)) // overnight at home
+        assertTrue(ChargeLog.plausible(20.0, 80.0, 0, 50 * 60_000L))   // DC fast charge
+    }
+
     @Test fun liveSessionIntegratesPower() {
         var s: ChargeSession? = null
         for (i in 0..360) s = ChargeLog.track(s, 50.0 + i / 36.0, 7.2, i * 10_000L) // an hour at 7.2 kW

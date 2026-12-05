@@ -78,14 +78,14 @@ object Kona {
         fun u32(i: Int) = (u16(i).toLong() shl 16) or u16(i + 2).toLong()
         return when (pid) {
             "220101" -> d.copy(
-                socBms = u(4) / 2.0, maxRegenKw = u16(5) / 100.0, maxPowerKw = u16(7) / 100.0,
+                socBms = (u(4) / 2.0).takeIf { it in 0.5..100.0 }, maxRegenKw = u16(5) / 100.0, maxPowerKw = u16(7) / 100.0,
                 current = s16(10) / 10.0, voltage = u16(12) / 10.0,
                 battMinC = minOf(s(14), s(15)), battMaxC = maxOf(s(14), s(15)),
                 moduleTemps = (16..19).map { s(it) }, inletC = s(22),
                 cellMaxV = u(23) / 50.0, cellMinV = u(25) / 50.0, auxV = u(29) / 10.0,
                 cecKwh = u32(38) / 10.0, cedKwh = u32(42) / 10.0, opHours = u32(46) / 3600.0,
             )
-            "220105" -> d.copy(soh = u16(25) / 10.0, socDisplay = u(31) / 2.0)
+            "220105" -> d.copy(soh = u16(25) / 10.0, socDisplay = (u(31) / 2.0).takeIf { it in 0.5..100.0 }) // 0 while the BMS wakes up
             "220102", "220103", "220104" -> {
                 val off = (pid.last() - '2') * 32
                 d.copy(cells = d.cells.toMutableList().also { c ->
