@@ -63,10 +63,10 @@ data class ChargeSession(
 }
 
 @Composable
-fun ChargingScreen(sessions: List<ChargeSession>, per100: Double, charging: Boolean = false, onEdit: (ChargeSession) -> Unit = {}) {
+fun ChargingScreen(sessions: List<ChargeSession>, per100: Double, charging: Boolean = false, onDelete: (ChargeSession) -> Unit = {}, onEdit: (ChargeSession) -> Unit = {}) {
     var editing by remember { mutableStateOf<ChargeSession?>(null) }
     var open by remember { mutableStateOf<ChargeSession?>(null) }
-    editing?.let { e -> EditCharge(e, { editing = null }) { onEdit(it); open = it; editing = null } }
+    editing?.let { e -> EditCharge(e, { editing = null }, delete = { onDelete(e); open = null; editing = null }) { onEdit(it); open = it; editing = null } }
     androidx.activity.compose.BackHandler(open != null) { open = null }
     open?.let { o ->
         // follow the live session as it grows; a merged or edited one is found by its start
@@ -253,6 +253,14 @@ object ChargeLog {
         file(c).writeText(all.joinToString("") { line(it) + "\n" })
     }
 
+    /** Removes a charge that wasn't one, with every saved piece it was merged from. */
+    @Synchronized fun delete(c: Context, s: ChargeSession) {
+        val keep = runCatching { file(c).readLines() }.getOrDefault(emptyList()).filter { l ->
+            l.split(",").let { v -> v.size < 2 || v[0].toLongOrNull()?.let { it in s.start..s.end } != true }
+        }
+        file(c).writeText(keep.joinToString("") { it + "\n" })
+    }
+
     /** Live session: start it, or add this reading to it. [kw] is power into the battery. */
     fun track(s: ChargeSession?, soc: Double, kw: Double, now: Long): ChargeSession {
         if (s == null) return ChargeSession(now, now, soc, soc, 0.0, kw, true)
@@ -270,10 +278,12 @@ object ChargeLog {
         val e = p.edit()
         when {
             liveCharging || base < 0 || soc < base -> e.putFloat("soc", soc.toFloat()).putLong("t", now)
-            missed(base, soc, false) -> {
+            missed(base, soc, false) && plausible(base, soc, baseT, now) -> {
                 add(c, ChargeSession(baseT, now, base, soc, (soc - base) / 100 * CAPACITY_KWH, null, false))
                 e.putFloat("soc", soc.toFloat()).putLong("t", now)
             }
+            // too fast to be charging: one of the two readings was bogus (the car answers 0 % while waking). Start over.
+            missed(base, soc, false) -> e.putFloat("soc", soc.toFloat()).putLong("t", now)
             // else: same or slowly rising, keep the base
         }
         e.apply()
@@ -281,11 +291,15 @@ object ChargeLog {
 
     fun missed(prev: Double, soc: Double, liveCharging: Boolean) = !liveCharging && prev >= 0 && soc > prev + 2
 
+    /** A rise the car could really have charged: a 77 kW DC charger adds about 3 % a minute to the 39 kWh pack. */
+    fun plausible(prev: Double, soc: Double, prevT: Long, now: Long) = prev >= 1 && soc - prev <= 4 * (now - prevT) / 60_000.0
+
 }
 
 /** Price paid and where, for a charge at a public charger. */
 @Composable
-private fun EditCharge(s: ChargeSession, dismiss: () -> Unit, save: (ChargeSession) -> Unit) {
+private fun EditCharge(s: ChargeSession, dismiss: () -> Unit, delete: () -> Unit, save: (ChargeSession) -> Unit) {
+    var sure by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var perKwh by remember { mutableStateOf(false) } // enter the charger's rate instead of the total
     var price by remember { mutableStateOf(s.price?.let { f(it, 0) } ?: "") }
@@ -306,6 +320,9 @@ private fun EditCharge(s: ChargeSession, dismiss: () -> Unit, save: (ChargeSessi
                 if (perKwh && total != null) Text("= ₹${total.roundToInt()} for ${f(s.kwh, 1)} kWh", color = Dim, fontSize = 13.sp)
                 if (!s.dc) TextButton({ perKwh = true; price = f(Prefs.tariff(ctx), 1) }) { Text("Home rate · ₹${f(Prefs.tariff(ctx), 1)} per kWh", color = Ink) }
                 OutlinedTextField(place, { place = it.take(40) }, label = { Text("Where (optional)") }, singleLine = true)
+                TextButton({ if (sure) delete() else sure = true }) {
+                    Text(if (sure) "Tap again to delete this charge" else "Not a charge? Delete it", color = if (sure) Red else Dim)
+                }
             }
         },
         confirmButton = { TextButton({ save(s.copy(price = total, place = place.trim().ifEmpty { null })) }) { Text("Save", color = Ink) } },
